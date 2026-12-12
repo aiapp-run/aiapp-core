@@ -31,6 +31,7 @@ import {
   parsePackageDependencyLock,
   parsePackageIdentity,
   parsePluginManifest,
+  publicPageArtifactRole,
   verifyPackageDependencyLockIntegrity,
 } from '../../src/contracts/index.js';
 import {
@@ -61,11 +62,36 @@ const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const CORE_ROOT = path.resolve(THIS_DIR, '../..');
 const WORKSPACE_ROOT = path.resolve(CORE_ROOT, '..');
 
-const STORE_REPO = path.join(WORKSPACE_ROOT, 'aiapp-store');
-const DSH_REPO = path.join(WORKSPACE_ROOT, 'aiapp-dsh');
-const COMFY_REPO = path.join(WORKSPACE_ROOT, 'aiapp-comfyui');
+function siblingRepoDir(envName: string, workspaceDirName: string): string {
+  const fromEnv = process.env[envName];
+  if (fromEnv === undefined || fromEnv.length === 0) {
+    return path.join(WORKSPACE_ROOT, workspaceDirName);
+  }
+  const resolved = path.resolve(fromEnv);
+  if (!existsSync(resolved)) {
+    throw new Error(`${envName}=${fromEnv} does not resolve to an existing directory (${resolved})`);
+  }
+  return resolved;
+}
+
+const STORE_REPO = siblingRepoDir('AIAPP_STORE_DIR', 'aiapp-store');
+const DSH_REPO = siblingRepoDir('AIAPP_DSH_DIR', 'aiapp-dsh');
+const COMFY_REPO = siblingRepoDir('AIAPP_COMFYUI_DIR', 'aiapp-comfyui');
 const GITCELL_REPO = path.join(WORKSPACE_ROOT, 'aiapp-gitcell');
 const DOMON_REPO = path.join(WORKSPACE_ROOT, 'aiapp-domon');
+
+const STORE_HOST_PROVIDED_EXTERNALS = {
+  react: '19.3.1',
+  'react-dom': '19.3.1',
+  '@deepseek-ai/cordis': '0.2.2-rc.4',
+  '@deepseek-ai/dsh-client-ui-primitives': '0.2.2-rc.4',
+} as const;
+
+const STORE_HOST_SHARED_EXTERNALS = [
+  ...DEFAULT_HOST_SHARED_EXTERNALS,
+  { specifier: 'react', provider: 'host' as const, version: '19.3.1' },
+  { specifier: 'react-dom', provider: 'host' as const, version: '19.3.1' },
+];
 
 function readJsonFile(filePath: string): unknown {
   return JSON.parse(readFileSync(filePath, 'utf8'));
@@ -474,29 +500,18 @@ test.describe('downstream-contracts: real read-only verification against aiapp-s
     test.skip(!existsSync(STORE_REPO), 'aiapp-store repo not present in workspace');
 
     const storePluginDir = path.join(STORE_REPO, 'packages', 'store-plugin');
-    const hostProvidedExternals = {
-      react: '19.3.1',
-      'react-dom': '19.3.1',
-      '@deepseek-ai/cordis': '0.2.2-rc.4',
-      '@deepseek-ai/dsh-client-ui-primitives': '0.2.2-rc.4',
-    };
-    const sharedExternals = [
-      ...DEFAULT_HOST_SHARED_EXTERNALS,
-      { specifier: 'react', provider: 'host' as const, version: '19.3.1' },
-      { specifier: 'react-dom', provider: 'host' as const, version: '19.3.1' },
-    ];
 
     const clientRun1 = await buildLockedPackageExport({
       pluginDir: storePluginDir,
       exportName: 'client',
-      sharedExternals,
-      hostProvidedExternals,
+      sharedExternals: STORE_HOST_SHARED_EXTERNALS,
+      hostProvidedExternals: STORE_HOST_PROVIDED_EXTERNALS,
     });
     const clientRun2 = await buildLockedPackageExport({
       pluginDir: storePluginDir,
       exportName: 'client',
-      sharedExternals,
-      hostProvidedExternals,
+      sharedExternals: STORE_HOST_SHARED_EXTERNALS,
+      hostProvidedExternals: STORE_HOST_PROVIDED_EXTERNALS,
     });
 
     expect(clientRun1.exportItem.packageId).toBe('@domon-ai/store-plugin');
@@ -514,8 +529,8 @@ test.describe('downstream-contracts: real read-only verification against aiapp-s
     const marketBuilt = await buildLockedPackageExport({
       pluginDir: storePluginDir,
       exportName: 'market',
-      sharedExternals,
-      hostProvidedExternals,
+      sharedExternals: STORE_HOST_SHARED_EXTERNALS,
+      hostProvidedExternals: STORE_HOST_PROVIDED_EXTERNALS,
     });
     expect(marketBuilt.exportItem.packageId).toBe('@domon-ai/store-plugin');
     expect(marketBuilt.externalizedSpecifiers).toContain('react');
@@ -540,17 +555,25 @@ test.describe('downstream-contracts: real read-only verification against aiapp-s
       buildLockedPackageExport({
         pluginDir: storePluginDir,
         exportName: 'market',
-        sharedExternals,
-        hostProvidedExternals: { ...hostProvidedExternals, react: '18.3.1' },
+        sharedExternals: STORE_HOST_SHARED_EXTERNALS,
+        hostProvidedExternals: { ...STORE_HOST_PROVIDED_EXTERNALS, react: '18.3.1' },
       }),
     ).rejects.toThrow(ContractError);
 
     const storeLayer1Dir = path.join(STORE_REPO, 'packages', 'store-site', 'layer1');
-    for (const exportName of ['shell', 'detail', 'terms', 'privacy'] as const) {
+    const storeApp = parseAppDeclaration(readJsonFile(path.join(STORE_REPO, 'app.json')));
+    const storePublicPages = storeApp.publicPages ?? [];
+    const storeNavigationPaths = ['/', '/detail', ...storePublicPages.map((page) => page.path)];
+    const storeLayer1ExportNames = [
+      'shell',
+      'detail',
+      ...storePublicPages.map((page) => page.exportName),
+    ];
+    for (const exportName of storeLayer1ExportNames) {
       const builtPage = await buildLockedPackageExport({
         pluginDir: storeLayer1Dir,
         exportName,
-        allowedNavigationPaths: ['/', '/detail', '/terms', '/privacy'],
+        allowedNavigationPaths: storeNavigationPaths,
       });
       expect(builtPage.exportItem.mediaType).toBe('text/html');
       expect(builtPage.exportItem.bytes.toString('utf8')).toContain('<style>');
@@ -672,6 +695,10 @@ test.describe('downstream-contracts: real read-only verification against aiapp-s
 
     const scratch = makeTempDir('aiapp-store-buildapp-');
     try {
+      const storeApp = parseAppDeclaration(readJsonFile(path.join(STORE_REPO, 'app.json')));
+      const storePublicPageRoles = (storeApp.publicPages ?? []).map((page) =>
+        publicPageArtifactRole(page.path),
+      );
       const storeWorkDir = path.join(scratch, 'store-work');
       const storeBuilt = await buildApp({
         appJsonPath: path.join(STORE_REPO, 'app.json'),
@@ -680,11 +707,8 @@ test.describe('downstream-contracts: real read-only verification against aiapp-s
           'store-site-shell': storeLayer1Dir,
           '@domon-ai/store-plugin': path.join(STORE_REPO, 'packages', 'store-plugin'),
         },
-        sharedExternals: [
-          ...DEFAULT_HOST_SHARED_EXTERNALS,
-          { specifier: 'react', provider: 'host' as const, version: '19.3.1' },
-          { specifier: 'react-dom', provider: 'host' as const, version: '19.3.1' },
-        ],
+        sharedExternals: STORE_HOST_SHARED_EXTERNALS,
+        hostProvidedExternals: STORE_HOST_PROVIDED_EXTERNALS,
       });
 
       const storeLock = parseCompositionLock(storeBuilt.lock);
@@ -694,18 +718,12 @@ test.describe('downstream-contracts: real read-only verification against aiapp-s
         'shell-source',
         'index-html',
         'public-detail',
-        'public-page:/terms',
-        'public-page:/privacy',
+        ...storePublicPageRoles,
         'client-script',
         'view-module:market',
       ]);
 
-      for (const role of [
-        'index-html',
-        'public-detail',
-        'public-page:/terms',
-        'public-page:/privacy',
-      ] as const) {
+      for (const role of ['index-html', 'public-detail', ...storePublicPageRoles]) {
         const artifact = storeLock.artifacts.find((item) => item.role === role);
         if (artifact === undefined) {
           throw new Error(`expected ${role} artifact in aiapp-store composition lock`);
