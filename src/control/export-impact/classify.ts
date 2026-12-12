@@ -5,7 +5,7 @@
 // ok-state snapshot) into a deterministically ordered export-impact report
 // aligned with Z17-LANES.md.
 
-import { parseSafeJson, UnsafeJsonError } from '../../contracts/safe-json.js';
+import { forbiddenJsonKeyOf, parseSafeJson } from '../../contracts/safe-json.js';
 
 // Input Types (structurally compatible with Z171 ok-state raw facts)
 
@@ -562,7 +562,7 @@ function parseNormalizedLock(raw: ReleaseFactInput): NormalizedLock {
       }
       obj = parsed;
     } catch (err: unknown) {
-      if (err instanceof UnsafeJsonError && err.reason === 'forbidden-key') {
+      if (forbiddenJsonKeyOf(err)) {
         return invalidLock('lock_json root is not a JSON object');
       }
       const msg = err instanceof Error ? err.message : String(err);

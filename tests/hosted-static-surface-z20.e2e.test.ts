@@ -15,7 +15,7 @@ import { parseSafeJson } from '../src/contracts/safe-json.js';
 import { initHello, prepareActivation, activateRelease, revokeEntry, runMigrations } from '../src/control/index.js';
 import { startDevServer, type DevServer } from '../src/runtime/entry.js';
 import type { LoaderDispatchRequest, LoaderGateway } from '../src/runtime/loader/index.js';
-import { pickPort } from './helpers/pickPort.js';
+import { pickPort, testPortBand } from './helpers/pickPort.js';
 
 const APP_ID = 'z20-static-surface';
 const ENVIRONMENT = 'local';
@@ -258,7 +258,7 @@ test.describe('Z20 hosted static surface', () => {
   test.describe.configure({ mode: 'serial' });
 
   test.beforeAll(async () => {
-    const port = await pickPort({ min: 19910, max: 19919 });
+    const port = await pickPort(testPortBand({ min: 19910, max: 19919 }));
     originA = `http://127.0.0.1:${String(port)}`;
     fixtureRoot = mkdtempSync(join(tmpdir(), 'aiapp-z20-static-surface-'));
     dbPath = join(fixtureRoot, 'catalog.sqlite');
@@ -392,10 +392,10 @@ test.describe('Z20 hosted static surface', () => {
 
     server = await startDevServer({ dbPath, workDir: r1.dir, port, gateway: makeStubGateway() });
 
-    const sitemapPort = await pickPort({ min: 19910, max: 19919 });
+    const sitemapPort = await pickPort(testPortBand({ min: 19910, max: 19919 }));
     sitemapRevokedOriginalCanonical = `http://127.0.0.1:${String(sitemapPort)}`;
-    sitemapFirstPublicOrigin = `http://127.0.0.1:${String(await pickPort({ min: 19910, max: 19919 }))}`;
-    sitemapCanonicalOrigin = `http://127.0.0.1:${String(await pickPort({ min: 19910, max: 19919 }))}`;
+    sitemapFirstPublicOrigin = `http://127.0.0.1:${String(await pickPort(testPortBand({ min: 19910, max: 19919 })))}`;
+    sitemapCanonicalOrigin = `http://127.0.0.1:${String(await pickPort(testPortBand({ min: 19910, max: 19919 })))}`;
     const sitemapDb = join(fixtureRoot, 'sitemap-catalog.sqlite');
     runMigrations(sitemapDb);
     const sitemapAllowlist = [sitemapRevokedOriginalCanonical, sitemapFirstPublicOrigin, sitemapCanonicalOrigin];

@@ -56,7 +56,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 import { digestOf, ContractError, type CompositionLock, type Digest } from '../contracts/index.js';
-import { UnsafeJsonError, parseSafeJson } from '../contracts/safe-json.js';
+import { UnsafeJsonError, forbiddenJsonKeyOf, parseSafeJson } from '../contracts/safe-json.js';
 import {
   CatalogUnavailableError,
   isAppServiceRevoked,
@@ -2898,7 +2898,7 @@ async function readJsonRequestBody(
       sendJson(res, 400, { error: 'invalid-content-length', message: err.message }, undefined, {
         connection: 'close',
       });
-    } else if (err instanceof UnsafeJsonError && err.reason === 'forbidden-key' && err.key !== null) {
+    } else if (forbiddenJsonKeyOf(err)) {
       sendJsonError(res, 400, `invalid JSON body: forbidden key "${err.key}"`);
     } else if (err instanceof UnsafeJsonError && err.reason === 'too-deep') {
       sendJsonError(res, 400, 'invalid JSON body: forbidden key "__max_depth__"');

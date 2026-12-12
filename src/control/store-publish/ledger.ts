@@ -4,7 +4,7 @@
 // (store-publish/d1-operations.ts) so both faces answer replay idempotency and
 // conflict detection with one implementation.
 import { ContractError } from '../../contracts/errors.js';
-import { parseSafeJson, UnsafeJsonError } from '../../contracts/safe-json.js';
+import { forbiddenJsonKeyOf, parseSafeJson } from '../../contracts/safe-json.js';
 import { digestOfJson } from '../../contracts/hash.js';
 import type { Digest } from '../../contracts/types.js';
 import type { StorePublishResult } from './types.js';
@@ -44,7 +44,7 @@ export function parseStoredPublishResult(row: LedgerRow): StorePublishResult {
   try {
     parsed = parseSafeJson(row.responseJson);
   } catch (err) {
-    if (err instanceof UnsafeJsonError && err.reason === 'forbidden-key' && err.key !== null) {
+    if (forbiddenJsonKeyOf(err)) {
       throw new ContractError(
         `storePublishOperation: store_publish_operations.response_json for (${row.publisher}, ${row.operationId}) contains forbidden key "${err.key}"`,
       );
