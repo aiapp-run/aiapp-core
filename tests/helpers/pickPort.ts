@@ -73,6 +73,11 @@ export function parseConfiguredPortBand(env: NodeJS.ProcessEnv = process.env): P
   return null;
 }
 
+/** Band for a suite with a hardcoded fallback: `AIAPP_TEST_PORT_BAND` wins when configured, the fallback preserves today's behavior. */
+export function testPortBand(fallback: PortBand): PortBand {
+  return parseConfiguredPortBand() ?? fallback;
+}
+
 async function tryBindPort(port: number, host: string): Promise<number | null> {
   return await new Promise<number | null>((resolve, reject) => {
     const probe = createServer();

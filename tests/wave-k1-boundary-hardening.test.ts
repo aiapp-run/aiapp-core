@@ -46,8 +46,9 @@ import type { LoaderGateway } from '../src/runtime/loader/index.js';
 import type { DevServer } from '../src/runtime/entry.js';
 import { exampleFullAppJson, helloPluginDir } from './helpers/modules.js';
 import { cleanupScenario, makeScenario, type Scenario } from './helpers/makeScenario.js';
+import { testPortBand } from './helpers/pickPort.js';
 
-const RUNTIME_PORT_BAND = { min: 19910, max: 19919 } as const;
+const RUNTIME_PORT_BAND = testPortBand({ min: 19910, max: 19919 });
 
 function postJsonRaw(
   port: number,
@@ -828,7 +829,7 @@ test.describe('Wave K1 — boundary hardening in module-graph and runtime server
     const k10Scenario = makeScenario({
       name: 'wave-k10-release-admin',
       fixturePath: exampleFullAppJson(),
-      ports: [19918],
+      ports: [RUNTIME_PORT_BAND.min + 8],
     });
     await buildApp({
       appJsonPath: k10Scenario.appJsonPath,

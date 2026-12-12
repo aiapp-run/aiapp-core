@@ -12,7 +12,7 @@ import { computeExecutorHostKey } from '../src/runtime/execute.js';
 import type { LoaderGateway } from '../src/runtime/loader/index.js';
 import { digestOf, parseCompositionLock } from '../src/contracts/index.js';
 import { runMigrations } from '../src/control/index.js';
-import { pickPort, releasePorts } from './helpers/pickPort.js';
+import { pickPort, releasePorts, testPortBand } from './helpers/pickPort.js';
 
 const KERNEL = 'aiapp-core@0.1.0';
 const SHELL_HTML = '<!doctype html><html><head><title>cors-cookies</title></head><body>ok</body></html>';
@@ -110,7 +110,7 @@ test.describe('CORS / Sec-Fetch-Site / Set-Cookie adversarial checks', () => {
     mkdirSync(workDir, { recursive: true });
     runMigrations(dbPath);
 
-    serverPort = await pickPort({ min: 19910, max: 19919 });
+    serverPort = await pickPort(testPortBand({ min: 19910, max: 19919 }));
     entryOrigin = `http://127.0.0.1:${serverPort}`;
 
     const htmlDigest = digestOf(SHELL_HTML);
