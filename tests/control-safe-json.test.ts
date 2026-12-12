@@ -25,6 +25,7 @@ import {
   parseJsonc,
 } from '../src/control/staging-config.js';
 import { ContractError } from '../src/contracts/errors.js';
+import { UnsafeJsonError, parseSafeJson } from '../src/contracts/safe-json.js';
 import { repoRoot } from './helpers/modules.js';
 import { createStorePublishFixture, type StorePublishFixture } from './store-publish-z19/harness.js';
 
@@ -40,6 +41,16 @@ function deeplyNestedArray(depth: number): unknown {
 
 function tempRoot(): string {
   return mkdtempSync(join(tmpdir(), 'control-safe-json-'));
+}
+
+function refusedUnsafeJson(raw: string): UnsafeJsonError {
+  try {
+    parseSafeJson(raw);
+  } catch (err) {
+    if (err instanceof UnsafeJsonError) return err;
+    throw new Error(`expected UnsafeJsonError, got ${String(err)}`);
+  }
+  throw new Error('expected parseSafeJson to refuse the document');
 }
 
 function jsonObject(value: unknown): Record<string, unknown> {
@@ -78,6 +89,29 @@ test.describe('src/control stored-state JSON parses through the safe boundary', 
     expect(() => parseJsonc(deep)).toThrow(/too-deep/);
     expect(parseJsonc('{"a":[1,2]}')).toEqual({ a: [1, 2] });
     expect(() => parseJsonc('{"constructor":1}')).toThrow(/wrangler-staging.jsonc: forbidden object key "constructor" \(prototype pollution\)/);
+    expect(() => parseJsonc('{"services":[{"name":"a"},{},{"constructor":1}]}')).toThrow(
+      /wrangler-staging\.jsonc\.services\[2\]: forbidden object key "constructor" \(prototype pollution\)/,
+    );
+    expect(() => parseJsonc('{"__proto__":{}}')).toThrow(
+      /wrangler-staging\.jsonc: forbidden object key "__proto__" \(prototype pollution\)/,
+    );
+  });
+
+  test('parseSafeJson carries the in-document path of forbidden-key and too-deep refusals', () => {
+    const forbidden = refusedUnsafeJson('{"services":[{"name":"a"},{},{"constructor":1}]}');
+    expect(forbidden.reason).toBe('forbidden-key');
+    expect(forbidden.key).toBe('constructor');
+    expect(forbidden.path).toBe('.services[2]');
+    expect(forbidden.message).toBe('unsafe JSON payload: forbidden-key');
+    const atRoot = refusedUnsafeJson('{"__proto__":{}}');
+    expect(atRoot.path).toBe('');
+    const tooDeep = refusedUnsafeJson(`[${'['.repeat(64)}1${']'.repeat(64)}]`);
+    expect(tooDeep.reason).toBe('too-deep');
+    expect(tooDeep.message).toBe('unsafe JSON payload: too-deep');
+    expect(tooDeep.path).toBe('[0]'.repeat(64));
+    const duplicate = refusedUnsafeJson('{"a":1,"a":2}');
+    expect(duplicate.reason).toBe('duplicate-key');
+    expect(duplicate.path).toBeNull();
   });
 
   test('loadStagingTopologyArtifact refuses duplicate-key artifact files', () => {
@@ -92,7 +126,9 @@ test.describe('src/control stored-state JSON parses through the safe boundary', 
       const polluted = join(dir, 'polluted-topology.json');
       writeFileSync(polluted, '{"schemaVersion":1,"topologyDigest":"sha256:aa","topology":{"__proto__":1}}\n', 'utf8');
       expect(() => loadStagingTopologyArtifact(polluted)).toThrow(
-        new RegExp(`${polluted.replace(/[\\/]/g, '.')}: forbidden object key "__proto__" \\(prototype pollution\\)`),
+        new RegExp(
+          `${polluted.replace(/[\\/]/g, '.')}\\.topology: forbidden object key "__proto__" \\(prototype pollution\\)`,
+        ),
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -368,6 +404,51 @@ test.describe('src/control stored-state JSON parses through the safe boundary', 
     expect(output.status).toBe('ok');
     expect(JSON.stringify(output.unprovable)).not.toContain('duplicate-key');
     expect(JSON.stringify(output.notes)).not.toContain('duplicate-key');
+  });
+
+  test('classifyExportImpact names over-deep lock_json as a parse error', () => {
+    const output = classifyExportImpact({
+      query: { packageId: 'pkg-ui', version: '1.0.0', exportName: 'widget' },
+      registration: {
+        sourceKind: 'local',
+        packageId: 'pkg-ui',
+        version: '1.0.0',
+        exportName: 'widget',
+        exportKind: 'library',
+        artifactDigest: 'sha256:aa',
+        revoked: false,
+      },
+      depRows: [
+        {
+          releaseId: 'sha256:r1',
+          sourceKind: 'local',
+          packageId: 'pkg-ui',
+          version: '1.0.0',
+          exportName: 'widget',
+          exportKind: 'library',
+          scope: 'static',
+          artifactDigest: 'sha256:aa',
+          direct: true,
+        },
+      ],
+      releasesById: {
+        'sha256:r1': {
+          releaseId: 'sha256:r1',
+          appId: 'consumer-app',
+          environment: 'prod',
+          revoked: false,
+          lockJson: `[${'['.repeat(64)}1${']'.repeat(64)}]`,
+        },
+      },
+      appsById: { 'consumer-app': { appId: 'consumer-app', name: 'consumer' } },
+      appEnvironments: [{ appId: 'consumer-app', environment: 'prod', activeReleaseId: 'sha256:r1' }],
+      entries: [{ origin: 'https://consumer.example', appId: 'consumer-app', environment: 'prod', revoked: false }],
+      otherRegisteredVersions: [],
+      unprovable: [],
+    });
+    expect(output.unprovable.some((line) => line.includes('lock_json parse error: unsafe JSON payload: too-deep'))).toBe(
+      true,
+    );
   });
 });
 

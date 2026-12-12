@@ -32,7 +32,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { ContractError, sha256Hex } from '../contracts/index.js';
-import { UnsafeJsonError, parseSafeJson } from '../contracts/safe-json.js';
+import { UnsafeJsonError, forbiddenJsonKeyOf, parseSafeJson } from '../contracts/safe-json.js';
 import type { Digest, DshKernelPin } from '../contracts/index.js';
 import { HostQuotaExceeded } from './quota.js';
 import type { PluginResourceQuota, QuotaLedger } from './quota.js';
@@ -512,10 +512,8 @@ function bodyToText(body: unknown): string {
  * nesting ceiling, null when the refusal was a different category.
  */
 function forbiddenKeyOfUnsafeJson(err: unknown): string | null {
-  if (!(err instanceof UnsafeJsonError)) return null;
-  if (err.reason === 'forbidden-key' && err.key !== null) return err.key;
-  if (err.reason === 'too-deep') return '__max_depth__';
-  return null;
+  if (err instanceof UnsafeJsonError && err.reason === 'too-deep') return '__max_depth__';
+  return forbiddenJsonKeyOf(err) ? err.key : null;
 }
 
 const FORBIDDEN_OWN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
