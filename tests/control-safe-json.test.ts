@@ -230,6 +230,11 @@ test.describe('src/control stored-state JSON parses through the safe boundary', 
       const status = getKernelStatus({ dbPath });
       const target = status.targets.find((candidate) => candidate.targetId === registered.targetId);
       expect(target?.params).toEqual(atCeiling);
+      const atBoundary: Record<string, unknown> = { d: deeplyNestedArray(64) };
+      const registerAtBoundary = (): unknown =>
+        registerExecutionTarget({ dbPath, workDir, targetHost: 'cloudflare-workers', params: atBoundary });
+      expect(registerAtBoundary).toThrow(ContractError);
+      expect(registerAtBoundary).toThrow(/transform params exceed the maximum JSON depth \(65 > 64\)/);
       const overCeiling: Record<string, unknown> = { d: deeplyNestedArray(65) };
       const registerOverCeiling = (): unknown =>
         registerExecutionTarget({ dbPath, workDir, targetHost: 'cloudflare-workers', params: overCeiling });
