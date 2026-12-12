@@ -16,7 +16,7 @@ import {
 } from '../examples/official-web-profile/reference/runner.js';
 import { startOfficialWebProfileAdapterServer } from '../examples/official-web-profile/adapter/dev.js';
 import { stableJsonStringify } from '../src/build/repro-json.js';
-import { P28_PORT_BAND_FALLBACK } from './release-promote-pin-cas-p28.test.js';
+import { P28_PORT_BAND_FALLBACK } from './helpers/p28PortBand.js';
 
 test('parseConfiguredPortBand parses AIAPP_TEST_PORT_BAND and MIN/MAX, and rejects invalid bands', () => {
   assert.equal(parseConfiguredPortBand({}), null);

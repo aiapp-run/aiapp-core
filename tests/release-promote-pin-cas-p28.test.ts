@@ -33,13 +33,13 @@ import type { StorePublishServer } from '../src/control/store-publish/server.js'
 import { loadZ19Candidates } from './store-publish-z19/harness.js';
 import type { LoadedCandidates } from './store-publish-z19/harness.js';
 import { testPortBand } from './helpers/pickPort.js';
+import { P28_PORT_BAND_FALLBACK } from './helpers/p28PortBand.js';
 
 const APP_ID = 'hello';
 const ENVIRONMENT = 'local';
 const ALLOWED_ORIGINS: readonly string[] = ['http://127.0.0.1:8801', 'http://127.0.0.1:8802'];
 const IDENTITY = 'store-pilot-p28b';
 const TOKEN = 'p28b-tok-51c8be37';
-export const P28_PORT_BAND_FALLBACK = { min: 19900, max: 19909 };
 const PORT_BAND = testPortBand(P28_PORT_BAND_FALLBACK);
 const PORT_CANDIDATES = Array.from(
   { length: PORT_BAND.max - PORT_BAND.min + 1 },
