@@ -1,9 +1,12 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type { Dirent } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { expect, test } from '@playwright/test';
+import { createSourceFile, isIdentifier, isPropertyAccessExpression, ScriptTarget } from 'typescript';
+import type { Node, SourceFile } from 'typescript';
 
 import {
   ResponseTooLargeError,
@@ -68,6 +71,57 @@ function nested(depth: number): string {
   return '['.repeat(depth) + ']'.repeat(depth);
 }
 
+function productionSourcesUnder(dir: string): string[] {
+  let entries: readonly Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const entry of entries) {
+    const child = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...productionSourcesUnder(child));
+    else if (/\.(?:[cm]?[jt]s)$/.test(entry.name) && !/\.(?:test|spec)\./.test(entry.name)) out.push(child);
+  }
+  return out;
+}
+
+function bareJsonParseLines(source: SourceFile): readonly number[] {
+  const lines: number[] = [];
+  const visit = (node: Node): void => {
+    if (
+      isPropertyAccessExpression(node) &&
+      isIdentifier(node.expression) &&
+      node.expression.text === 'JSON' &&
+      node.name.text === 'parse'
+    ) {
+      lines.push(source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1);
+    }
+    node.forEachChild(visit);
+  };
+  source.forEachChild(visit);
+  return lines;
+}
+
+function bareJsonParseScan(
+  root: string,
+  srcDirs: readonly string[],
+): { readonly fileCount: number; readonly violations: readonly string[] } {
+  const violations: string[] = [];
+  let fileCount = 0;
+  for (const dir of srcDirs) {
+    for (const file of productionSourcesUnder(join(root, dir))) {
+      fileCount += 1;
+      const source = createSourceFile(file, readFileSync(file, 'utf8'), ScriptTarget.Latest);
+      for (const line of bareJsonParseLines(source)) {
+        violations.push(`bare JSON.parse( (use parseSafeJson): ${relative(root, file)}:${String(line)}`);
+      }
+    }
+  }
+  return { fileCount, violations };
+}
+
 test.describe('scripts/ boundary: zero-allowlist structural scan and safe input behavior', () => {
   test('scripts/ production sources carry zero unsafe casts, Number.isInteger(, non-fatal TextDecoder, bare JSON.parse(, or unbounded .text()/.json()', () => {
     const { fileCount, violations } = scanViolations(REPO_ROOT);
@@ -100,6 +154,35 @@ test.describe('scripts/ boundary: zero-allowlist structural scan and safe input 
       const { violations } = scanViolations(fixtureRoot);
       expect(violations).toHaveLength(10);
       expect(violations.every((entry) => entry.includes('bad.mjs'))).toBe(true);
+    } finally {
+      rmSync(fixtureRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('src/control and src/runtime production sources carry zero bare JSON.parse( calls', () => {
+    const { fileCount, violations } = bareJsonParseScan(REPO_ROOT, ['src/control', 'src/runtime']);
+    expect(fileCount).toBeGreaterThan(40);
+    expect(violations).toEqual([]);
+  });
+
+  test('the src scan fails closed on a real JSON.parse( call and stays silent for comment- and string-only mentions', () => {
+    const fixtureRoot = mkdtempSync(join(tmpdir(), 'src-boundary-scan-'));
+    try {
+      mkdirSync(join(fixtureRoot, 'src', 'control'), { recursive: true });
+      writeFileSync(
+        join(fixtureRoot, 'src', 'control', 'mixed.ts'),
+        [
+          'const real = JSON.parse("{}");',
+          '// mentions JSON.parse( in prose',
+          'const noted = "JSON.parse( inside a string";',
+          'export const ok = real;',
+        ].join('\n'),
+      );
+      writeFileSync(join(fixtureRoot, 'src', 'control', 'mixed.test.ts'), 'const t = JSON.parse("{}");\n');
+      const { fileCount, violations } = bareJsonParseScan(fixtureRoot, ['src/control']);
+      expect(fileCount).toBe(1);
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toContain('mixed.ts:1');
     } finally {
       rmSync(fixtureRoot, { recursive: true, force: true });
     }
