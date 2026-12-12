@@ -189,23 +189,52 @@ test.describe('src/control stored-state JSON parses through the safe boundary', 
     }
   });
 
-  test('verifyExecutionTarget refuses over-deep registered params_json as corrupt', () => {
+  test('verifyExecutionTarget refuses over-deep legacy params_json rows as corrupt', () => {
     const dir = tempRoot();
     const dbPath = join(dir, 'catalog.sqlite');
     const workDir = join(dir, 'kernel-work');
     try {
       prepareDshKernel({ dbPath, workDir, version: '0.2.2-rc.4' });
-      const deepParams: Record<string, unknown> = { d: deeplyNestedArray(65) };
       const registered = registerExecutionTarget({
         dbPath,
         workDir,
         targetHost: 'cloudflare-workers',
-        params: deepParams,
+        params: { v: 1 },
       });
-      expect(registered.params).toEqual(deepParams);
+      const deepParams: Record<string, unknown> = { d: deeplyNestedArray(65) };
+      const db = new DatabaseSync(dbPath);
+      db.prepare('UPDATE kernel_execution_targets SET params_json = ?').run(JSON.stringify(deepParams));
+      db.close();
       const verify = (): unknown => verifyExecutionTarget({ dbPath, targetId: registered.targetId });
       expect(verify).toThrow(ContractError);
       expect(verify).toThrow(/corrupt params_json.*too-deep/s);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('registerExecutionTarget accepts params at the shared JSON depth ceiling and refuses deeper params at registration', () => {
+    const dir = tempRoot();
+    const dbPath = join(dir, 'catalog.sqlite');
+    const workDir = join(dir, 'kernel-work');
+    try {
+      prepareDshKernel({ dbPath, workDir, version: '0.2.2-rc.4' });
+      const atCeiling: Record<string, unknown> = { d: deeplyNestedArray(63) };
+      const registered = registerExecutionTarget({
+        dbPath,
+        workDir,
+        targetHost: 'cloudflare-workers',
+        params: atCeiling,
+      });
+      expect(registered.params).toEqual(atCeiling);
+      const status = getKernelStatus({ dbPath });
+      const target = status.targets.find((candidate) => candidate.targetId === registered.targetId);
+      expect(target?.params).toEqual(atCeiling);
+      const overCeiling: Record<string, unknown> = { d: deeplyNestedArray(65) };
+      const registerOverCeiling = (): unknown =>
+        registerExecutionTarget({ dbPath, workDir, targetHost: 'cloudflare-workers', params: overCeiling });
+      expect(registerOverCeiling).toThrow(ContractError);
+      expect(registerOverCeiling).toThrow(/transform params exceed the maximum JSON depth \(66 > 64\)/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
