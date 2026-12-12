@@ -22,7 +22,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { forbiddenJsonKeyOf, parseSafeJson } from '../contracts/safe-json.js';
+import { forbiddenJsonKeyOf, maxJsonDepth, parseSafeJson, SAFE_JSON_MAX_DEPTH } from '../contracts/safe-json.js';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { ContractError, canonicalJson, digestOf, digestOfJson } from '../contracts/index.js';
@@ -726,6 +726,12 @@ function registerTargetInTx(
     operation,
   } = params;
 
+  const paramsDepth = maxJsonDepth(transformParams);
+  if (paramsDepth > SAFE_JSON_MAX_DEPTH) {
+    throw new ContractError(
+      `${operation}: transform params exceed the maximum JSON depth (${paramsDepth} > ${SAFE_JSON_MAX_DEPTH})`,
+    );
+  }
   const paramsJson = canonicalJson(transformParams);
   const now = new Date().toISOString();
 
