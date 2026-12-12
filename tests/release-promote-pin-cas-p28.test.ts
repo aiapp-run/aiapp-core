@@ -32,19 +32,26 @@ import { startStorePublishServer } from '../src/control/store-publish/server.js'
 import type { StorePublishServer } from '../src/control/store-publish/server.js';
 import { loadZ19Candidates } from './store-publish-z19/harness.js';
 import type { LoadedCandidates } from './store-publish-z19/harness.js';
+import { testPortBand } from './helpers/pickPort.js';
+import { P28_PORT_BAND_FALLBACK } from './helpers/p28PortBand.js';
 
 const APP_ID = 'hello';
 const ENVIRONMENT = 'local';
 const ALLOWED_ORIGINS: readonly string[] = ['http://127.0.0.1:8801', 'http://127.0.0.1:8802'];
 const IDENTITY = 'store-pilot-p28b';
 const TOKEN = 'p28b-tok-51c8be37';
-const PORT_CANDIDATES = [19900, 19901, 19902, 19903, 19904, 19905, 19906, 19907, 19908, 19909];
+const PORT_BAND = testPortBand(P28_PORT_BAND_FALLBACK);
+const PORT_CANDIDATES = Array.from(
+  { length: PORT_BAND.max - PORT_BAND.min + 1 },
+  (_, i) => PORT_BAND.max - i,
+);
 
 const GENERATION_CONFLICT_KEYS = ['currentGeneration', 'currentPointer', 'error', 'message'].sort();
 const OPERATION_CONFLICT_KEYS = ['error', 'message'].sort();
 
 interface HttpResult {
   status: number;
+  headers: Headers;
   text: string;
   json: Record<string, unknown>;
 }
@@ -109,11 +116,17 @@ async function startFixture(): Promise<Fixture> {
     }
   }
   if (server === null) {
-    throw new Error(`no free loopback port in 19900-19909: ${String(bindError)}`);
+    throw new Error(
+      `no free loopback port in ${String(PORT_BAND.min)}-${String(PORT_BAND.max)}: ${String(bindError)}`,
+    );
   }
 
   async function call(method: string, path: string, body?: Record<string, unknown>, ifMatch?: string): Promise<HttpResult> {
     const headers: Record<string, string> = {
+      // The server is destroyed at fixture teardown; a pooled keep-alive
+      // socket would outlive it and the next fixture's first request can
+      // land on the dead connection (ECONNRESET under load).
+      connection: 'close',
       'x-store-identity': IDENTITY,
       'x-store-token': TOKEN,
     };
@@ -134,7 +147,7 @@ async function startFixture(): Promise<Fixture> {
     } catch {
       json = {};
     }
-    return { status: res.status, text, json };
+    return { status: res.status, headers: res.headers, text, json };
   }
 
   const fixture: Fixture = {
@@ -156,7 +169,7 @@ async function startFixture(): Promise<Fixture> {
 
     async listEtag() {
       const res = await fetch(`${server!.url}/v1/apps/${APP_ID}/releases?environment=${ENVIRONMENT}`, {
-        headers: { 'x-store-identity': IDENTITY, 'x-store-token': TOKEN },
+        headers: { connection: 'close', 'x-store-identity': IDENTITY, 'x-store-token': TOKEN },
       });
       expect(res.status).toBe(200);
       const etag = res.headers.get('etag');
@@ -213,6 +226,15 @@ function expectGenerationConflict(res: HttpResult): void {
   expect(res.json['currentGeneration'], 'the conflict echoes the CURRENT catalog generation').toEqual(expect.any(Number));
   expect(res.json['currentPointer'], 'the conflict echoes the CURRENT catalog pointer').toEqual(expect.any(String) as unknown);
 }
+
+test.describe('P28 fixture transport', () => {
+  test('fixture requests end each connection so none outlives the fixture server it talks to', async () => {
+    const fx = await startFixture();
+    const res = await fx.publish(candidates.v1.releaseId, 'transport-pin-seed', 0);
+    expect(res.status, res.text).toBe(200);
+    expect(res.headers.get('connection'), 'the fixture transport must not leave pooled keep-alive sockets behind').toBe('close');
+  });
+});
 
 test.describe('P28 Face B1: concurrent promote/pin on the same target — exactly one winner', () => {
   test('promote(v1) races pin(v1) at the same generation; the loser 409 echoes the winner post-state and its replay changes zero rows', async () => {

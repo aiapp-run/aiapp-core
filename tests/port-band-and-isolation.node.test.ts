@@ -16,6 +16,7 @@ import {
 } from '../examples/official-web-profile/reference/runner.js';
 import { startOfficialWebProfileAdapterServer } from '../examples/official-web-profile/adapter/dev.js';
 import { stableJsonStringify } from '../src/build/repro-json.js';
+import { P28_PORT_BAND_FALLBACK } from './helpers/p28PortBand.js';
 
 test('parseConfiguredPortBand parses AIAPP_TEST_PORT_BAND and MIN/MAX, and rejects invalid bands', () => {
   assert.equal(parseConfiguredPortBand({}), null);
@@ -51,6 +52,31 @@ test('testPortBand falls back verbatim to 19910-19919 when unset and honors AIAP
     assert.deepEqual(testPortBand(fallback), { min: 19910, max: 19919 });
     process.env.AIAPP_TEST_PORT_BAND = '19700-19709';
     assert.deepEqual(testPortBand(fallback), { min: 19700, max: 19709 });
+  } finally {
+    if (prev.band === undefined) delete process.env.AIAPP_TEST_PORT_BAND;
+    else process.env.AIAPP_TEST_PORT_BAND = prev.band;
+    if (prev.min === undefined) delete process.env.AIAPP_TEST_PORT_MIN;
+    else process.env.AIAPP_TEST_PORT_MIN = prev.min;
+    if (prev.max === undefined) delete process.env.AIAPP_TEST_PORT_MAX;
+    else process.env.AIAPP_TEST_PORT_MAX = prev.max;
+  }
+});
+
+test('the release-promote-pin-cas-p28 suite keeps the verbatim 19900-19909 fallback and honors AIAPP_TEST_PORT_BAND', () => {
+  const fallback = P28_PORT_BAND_FALLBACK;
+  const prev = {
+    band: process.env.AIAPP_TEST_PORT_BAND,
+    min: process.env.AIAPP_TEST_PORT_MIN,
+    max: process.env.AIAPP_TEST_PORT_MAX,
+  };
+  try {
+    delete process.env.AIAPP_TEST_PORT_BAND;
+    delete process.env.AIAPP_TEST_PORT_MIN;
+    delete process.env.AIAPP_TEST_PORT_MAX;
+    assert.deepEqual(fallback, { min: 19900, max: 19909 });
+    assert.deepEqual(testPortBand(fallback), { min: 19900, max: 19909 });
+    process.env.AIAPP_TEST_PORT_BAND = '19710-19719';
+    assert.deepEqual(testPortBand(fallback), { min: 19710, max: 19719 });
   } finally {
     if (prev.band === undefined) delete process.env.AIAPP_TEST_PORT_BAND;
     else process.env.AIAPP_TEST_PORT_BAND = prev.band;
