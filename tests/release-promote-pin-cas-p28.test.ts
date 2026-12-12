@@ -51,6 +51,7 @@ const OPERATION_CONFLICT_KEYS = ['error', 'message'].sort();
 
 interface HttpResult {
   status: number;
+  headers: Headers;
   text: string;
   json: Record<string, unknown>;
 }
@@ -122,6 +123,10 @@ async function startFixture(): Promise<Fixture> {
 
   async function call(method: string, path: string, body?: Record<string, unknown>, ifMatch?: string): Promise<HttpResult> {
     const headers: Record<string, string> = {
+      // The server is destroyed at fixture teardown; a pooled keep-alive
+      // socket would outlive it and the next fixture's first request can
+      // land on the dead connection (ECONNRESET under load).
+      connection: 'close',
       'x-store-identity': IDENTITY,
       'x-store-token': TOKEN,
     };
@@ -142,7 +147,7 @@ async function startFixture(): Promise<Fixture> {
     } catch {
       json = {};
     }
-    return { status: res.status, text, json };
+    return { status: res.status, headers: res.headers, text, json };
   }
 
   const fixture: Fixture = {
@@ -164,7 +169,7 @@ async function startFixture(): Promise<Fixture> {
 
     async listEtag() {
       const res = await fetch(`${server!.url}/v1/apps/${APP_ID}/releases?environment=${ENVIRONMENT}`, {
-        headers: { 'x-store-identity': IDENTITY, 'x-store-token': TOKEN },
+        headers: { connection: 'close', 'x-store-identity': IDENTITY, 'x-store-token': TOKEN },
       });
       expect(res.status).toBe(200);
       const etag = res.headers.get('etag');
@@ -221,6 +226,15 @@ function expectGenerationConflict(res: HttpResult): void {
   expect(res.json['currentGeneration'], 'the conflict echoes the CURRENT catalog generation').toEqual(expect.any(Number));
   expect(res.json['currentPointer'], 'the conflict echoes the CURRENT catalog pointer').toEqual(expect.any(String) as unknown);
 }
+
+test.describe('P28 fixture transport', () => {
+  test('fixture requests end each connection so none outlives the fixture server it talks to', async () => {
+    const fx = await startFixture();
+    const res = await fx.publish(candidates.v1.releaseId, 'transport-pin-seed', 0);
+    expect(res.status, res.text).toBe(200);
+    expect(res.headers.get('connection'), 'the fixture transport must not leave pooled keep-alive sockets behind').toBe('close');
+  });
+});
 
 test.describe('P28 Face B1: concurrent promote/pin on the same target — exactly one winner', () => {
   test('promote(v1) races pin(v1) at the same generation; the loser 409 echoes the winner post-state and its replay changes zero rows', async () => {

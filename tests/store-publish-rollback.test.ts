@@ -136,7 +136,12 @@ async function startRollbackFixture(): Promise<RollbackFixture> {
       dbPath,
 
       async call(method, pathWithQuery, init) {
-        const headers: Record<string, string> = {};
+        const headers: Record<string, string> = {
+          // The server is destroyed at fixture teardown; a pooled keep-alive
+          // socket would outlive it and the next fixture's first request can
+          // land on the dead connection (ECONNRESET under load).
+          connection: 'close',
+        };
         if (init?.auth !== false) {
           headers['x-store-identity'] = IDENTITY;
           headers['x-store-token'] = TOKEN;
@@ -229,6 +234,13 @@ function expectSecurityHeaders(label: string, headers: Headers): void {
 }
 
 test.describe('store-publish/1 release list & rollback (W12)', () => {
+  test('fixture requests end each connection so none outlives the fixture server it talks to', async () => {
+    const fixture = await startRollbackFixture();
+    const res = await fixture.call('GET', `/v1/apps/${APP_ID}/releases?environment=${ENVIRONMENT}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('connection'), 'the fixture transport must not leave pooled keep-alive sockets behind').toBe('close');
+  });
+
   test('release list is newest-first with revoked/active flags, deterministic weak ETag, and 304 revalidation', async () => {
     const fixture = await startRollbackFixture();
     await publishV1ThenV2(fixture);
