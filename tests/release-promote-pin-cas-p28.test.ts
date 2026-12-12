@@ -32,13 +32,19 @@ import { startStorePublishServer } from '../src/control/store-publish/server.js'
 import type { StorePublishServer } from '../src/control/store-publish/server.js';
 import { loadZ19Candidates } from './store-publish-z19/harness.js';
 import type { LoadedCandidates } from './store-publish-z19/harness.js';
+import { testPortBand } from './helpers/pickPort.js';
 
 const APP_ID = 'hello';
 const ENVIRONMENT = 'local';
 const ALLOWED_ORIGINS: readonly string[] = ['http://127.0.0.1:8801', 'http://127.0.0.1:8802'];
 const IDENTITY = 'store-pilot-p28b';
 const TOKEN = 'p28b-tok-51c8be37';
-const PORT_CANDIDATES = [19900, 19901, 19902, 19903, 19904, 19905, 19906, 19907, 19908, 19909];
+export const P28_PORT_BAND_FALLBACK = { min: 19900, max: 19909 };
+const PORT_BAND = testPortBand(P28_PORT_BAND_FALLBACK);
+const PORT_CANDIDATES = Array.from(
+  { length: PORT_BAND.max - PORT_BAND.min + 1 },
+  (_, i) => PORT_BAND.max - i,
+);
 
 const GENERATION_CONFLICT_KEYS = ['currentGeneration', 'currentPointer', 'error', 'message'].sort();
 const OPERATION_CONFLICT_KEYS = ['error', 'message'].sort();
@@ -109,7 +115,9 @@ async function startFixture(): Promise<Fixture> {
     }
   }
   if (server === null) {
-    throw new Error(`no free loopback port in 19900-19909: ${String(bindError)}`);
+    throw new Error(
+      `no free loopback port in ${String(PORT_BAND.min)}-${String(PORT_BAND.max)}: ${String(bindError)}`,
+    );
   }
 
   async function call(method: string, path: string, body?: Record<string, unknown>, ifMatch?: string): Promise<HttpResult> {
