@@ -557,3 +557,161 @@ test('D1HostedCatalogFace + createHostedWorkerHandler propagates lock serviceRef
   );
   expect(okRes.status).toBe(200);
 });
+
+test('stateful-worker Service Binding dispatch forwards online envelope + narrowed x-aiapp-session and enforces 410/agent gates', async () => {
+  const callerSecret = 'caller-session-secret';
+  const gitcellSecret = 'gitcell-service-binding-secret';
+  const recorded: Array<{ url: string; headers: Headers; body: Record<string, unknown> }> = [];
+  let managedStatus: 'ok' | 'revoked' | 'not-found' = 'not-found';
+
+  const catalog: HostedCatalogFace = {
+    resolveEntry(origin) {
+      if (origin !== 'https://caller.example') return { status: 'not-found' };
+      return {
+        status: 'ok',
+        appId: 'app-caller',
+        environment: 'prod',
+        releaseId: 'rel_caller_1',
+        canonicalOrigin: 'https://caller.example',
+        publicOrigins: ['https://caller.example'],
+        hostDepsRevoked: false,
+        artifacts: [],
+        serviceRefs: [
+          {
+            alias: 'gitcell',
+            providerAppId: 'aiapp-gitcell',
+            exportName: 'gitcell',
+            interfaceVersion: 1,
+            scopes: ['gitcell:read'],
+            sideEffect: 'read',
+          },
+          {
+            alias: 'gitcell-write',
+            providerAppId: 'aiapp-gitcell',
+            exportName: 'gitcell',
+            interfaceVersion: 1,
+            scopes: ['gitcell:write'],
+            sideEffect: 'write',
+          },
+        ],
+      };
+    },
+    resolveManagedService() {
+      if (managedStatus === 'revoked') return { status: 'revoked' };
+      if (managedStatus === 'ok') {
+        return {
+          status: 'ok',
+          providerAppId: 'aiapp-gitcell',
+          environment: 'prod',
+          releaseId: 'rel_gitcell_1',
+          exportName: 'gitcell',
+          interfaceVersion: 1,
+          hostModuleDigest: `sha256:${'0'.repeat(64)}`,
+          devOnly: false,
+        };
+      }
+      return { status: 'not-found' };
+    },
+  };
+  const artifacts: HostedArtifactFace = {
+    async loadArtifact() {
+      return null;
+    },
+  };
+
+  // 1. Happy path: user with broad scopes -> narrowed to ["gitcell:read"] in minted x-aiapp-session
+  const okOutcome = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.example/service/gitcell',
+    alias: 'gitcell',
+    bodyText: JSON.stringify({ operation: 'gitcellGetHead', owner: 'alice', repo: 'demo' }),
+    verifiedUser: { id: 'usr_alice', tenantId: 't_1', scopes: ['gitcell:read', 'gitcell:write', 'extra:scope'] },
+    catalog,
+    artifacts,
+    loader: null,
+    resolveStatefulWorker: (providerAppId) =>
+      providerAppId === 'aiapp-gitcell'
+        ? {
+            sessionSecret: gitcellSecret,
+            async fetch(req) {
+              const body = JSON.parse(await req.text()) as Record<string, unknown>;
+              recorded.push({ url: req.url, headers: req.headers, body });
+              return Response.json(
+                { ok: true, head: 'a'.repeat(40) },
+                { status: 200, headers: { 'x-aiapp-side-effect': 'read' } },
+              );
+            },
+          }
+        : null,
+    statefulWorkerSessionSecret: callerSecret,
+  });
+
+  expect(okOutcome.status).toBe(200);
+  expect(okOutcome.headers['x-aiapp-provider-app']).toBe('aiapp-gitcell');
+  expect(okOutcome.headers['x-aiapp-side-effect']).toBe('read');
+  expect(recorded).toHaveLength(1);
+  expect(recorded[0]?.url).toBe('https://stateful-worker.internal/service/gitcell');
+  expect(recorded[0]?.body).toMatchObject({
+    input: { operation: 'gitcellGetHead', owner: 'alice', repo: 'demo' },
+    context: {
+      userId: 'usr_alice',
+      tenantId: 't_1',
+      callerAppId: 'app-caller',
+      callerReleaseId: 'rel_caller_1',
+      grantedScopes: ['gitcell:read'],
+    },
+    service: {
+      alias: 'gitcell',
+      providerAppId: 'aiapp-gitcell',
+      exportName: 'gitcell',
+      interfaceVersion: 1,
+      sideEffect: 'read',
+    },
+  });
+  const forwardedToken = recorded[0]?.headers.get('x-aiapp-session');
+  expect(forwardedToken).toBeTruthy();
+  const verifiedForwarded = await verifyWebSessionToken(forwardedToken!, gitcellSecret);
+  expect(verifiedForwarded?.id).toBe('usr_alice');
+  expect(verifiedForwarded?.tenantId).toBe('t_1');
+  expect(verifiedForwarded?.scopes).toEqual(['gitcell:read']);
+
+  // 2. Agent without confirmation is blocked BEFORE hitting stateful-worker
+  const blockedAgent = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.example/service/gitcell-write',
+    alias: 'gitcell-write',
+    bodyText: JSON.stringify({ operation: 'gitcellWriteFile' }),
+    verifiedUser: { id: 'usr_alice', scopes: ['gitcell:write'], callerKind: 'agent' },
+    catalog,
+    artifacts,
+    loader: null,
+    resolveStatefulWorker: () => ({
+      sessionSecret: gitcellSecret,
+      async fetch() {
+        throw new Error('must not reach stateful worker when agent is unconfirmed');
+      },
+    }),
+  });
+  expect(blockedAgent.status).toBe(403);
+  expect(blockedAgent.headers['x-aiapp-side-effect']).toBe('write');
+
+  // 3. Revoked provider service returns 410 BEFORE hitting stateful-worker
+  managedStatus = 'revoked';
+  const revokedOutcome = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.example/service/gitcell',
+    alias: 'gitcell',
+    bodyText: '{}',
+    verifiedUser: { id: 'usr_alice', scopes: ['gitcell:read'] },
+    catalog,
+    artifacts,
+    loader: null,
+    resolveStatefulWorker: () => ({
+      sessionSecret: gitcellSecret,
+      async fetch() {
+        throw new Error('must not reach stateful worker when revoked');
+      },
+    }),
+  });
+  expect(revokedOutcome.status).toBe(410);
+});

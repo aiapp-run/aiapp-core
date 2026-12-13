@@ -6,6 +6,7 @@ import {
   handleHostedDispatchRequest,
   handleHostedServiceDispatchRequest,
   type HostedLoaderBinding,
+  type HostedStatefulWorkerBinding,
 } from './hosted-dispatch.js';
 import { handleHostedRequest, type HostedResponse } from './hosted-entry.js';
 import { BASELINE_SECURITY_HEADERS } from './security-headers.js';
@@ -40,6 +41,10 @@ export interface HostedWorkerHandlerOptions {
       }
     | null;
   readonly resolveCapabilityBinding?: (appId: string, bindings: HostedWorkerBindings) => unknown;
+  readonly resolveStatefulWorker?: (
+    providerAppId: string,
+    bindings: HostedWorkerBindings,
+  ) => HostedStatefulWorkerBinding | null | undefined;
 }
 
 const SERVICE_PATH_RE = /^\/service\/([A-Za-z0-9._-]+)$/;
@@ -310,7 +315,10 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
         if (effectiveOrigin === null) return emptySecurityResponse(404);
 
         let bodyText: string | null = null;
-        if (request.method.toUpperCase() === 'POST' && bindings.loader !== null) {
+        if (
+          request.method.toUpperCase() === 'POST' &&
+          (bindings.loader !== null || options.resolveStatefulWorker !== undefined)
+        ) {
           try {
             bodyText = await readBoundedDispatchBody(request);
           } catch (err) {
@@ -336,6 +344,10 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           catalog: new D1HostedCatalogFace(bindings.catalog),
           artifacts: createR2ArtifactFace(bindings.artifacts),
           loader: bindings.loader,
+          ...(options.resolveStatefulWorker !== undefined
+            ? { resolveStatefulWorker: (providerAppId: string) => options.resolveStatefulWorker!(providerAppId, bindings) }
+            : {}),
+          ...(bindings.sessionSecret !== undefined ? { statefulWorkerSessionSecret: bindings.sessionSecret } : {}),
           capabilityBridgeStore: new D1AppScopedKvStore(bindings.catalog),
           ...(resolveCapabilityBinding !== undefined ? { resolveCapabilityBinding } : {}),
         });

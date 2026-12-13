@@ -20,6 +20,7 @@ import {
   type HostedResponse,
 } from './hosted-entry.js';
 import { BASELINE_SECURITY_HEADERS } from './security-headers.js';
+import { mintWebSessionToken } from './web-session-token.js';
 
 /** Worker config the loader seam hands to the `env.LOADER` binding. */
 export type HostedLoaderWorkerConfig = IsolateWorkerConfig;
@@ -306,6 +307,12 @@ export interface HostedTrustedCallerContext {
   readonly callerKind?: 'user' | 'agent';
 }
 
+export interface HostedStatefulWorkerBinding {
+  fetch(request: Request): Promise<Response>;
+  /** Optional per-provider HMAC secret used to mint a short-lived narrowed `x-aiapp-session` header. */
+  readonly sessionSecret?: string;
+}
+
 export interface HostedServiceDispatchRequestInput {
   readonly method: string;
   readonly url: string;
@@ -326,6 +333,9 @@ export interface HostedServiceDispatchRequestInput {
   readonly catalog: HostedCatalogFace;
   readonly artifacts: HostedArtifactFace;
   readonly loader: HostedLoaderBinding | null;
+  readonly resolveStatefulWorker?: (providerAppId: string) => HostedStatefulWorkerBinding | null | undefined;
+  /** Fallback HMAC secret used when a stateful-worker binding does not specify its own `sessionSecret`. */
+  readonly statefulWorkerSessionSecret?: string;
   readonly capabilityBridgeStore?: AppScopedKvStore;
   readonly resolveCapabilityBinding?: (appId: string) => unknown;
   readonly timeoutMs?: number;
@@ -348,7 +358,7 @@ export async function handleHostedServiceDispatchRequest(
   if (input.method.toUpperCase() !== 'POST') {
     return methodNotAllowedResponse();
   }
-  if (input.loader === null) {
+  if (input.loader === null && input.resolveStatefulWorker === undefined) {
     return emptyResponse(404);
   }
   if (!SERVICE_ALIAS_RE.test(input.alias)) {
@@ -431,6 +441,131 @@ export async function handleHostedServiceDispatchRequest(
         );
       }
     }
+  }
+
+  const context: HostedTrustedCallerContext = {
+    userId: input.verifiedUser.id,
+    ...(input.verifiedUser.tenantId !== undefined ? { tenantId: input.verifiedUser.tenantId } : {}),
+    callerAppId: resolution.appId,
+    callerReleaseId: resolution.releaseId,
+    callId,
+    grantedScopes,
+    ...(input.verifiedUser.callerKind !== undefined ? { callerKind: input.verifiedUser.callerKind } : {}),
+  };
+
+  const timeoutMs = input.timeoutMs ?? DEFAULT_SERVICE_TIMEOUT_MS;
+  const maxBytes = input.maxResponseBytes ?? DEFAULT_SERVICE_MAX_RESPONSE_BYTES;
+
+  const statefulWorker = input.resolveStatefulWorker?.(serviceRef.providerAppId) ?? null;
+  if (statefulWorker !== null) {
+    let managedStateful: HostedManagedServiceResolution | null = null;
+    if (typeof input.catalog.resolveManagedService === 'function') {
+      try {
+        managedStateful = await input.catalog.resolveManagedService({
+          providerAppId: serviceRef.providerAppId,
+          environment: resolution.environment,
+          exportName: serviceRef.exportName,
+          interfaceVersion: serviceRef.interfaceVersion,
+        });
+      } catch {
+        return constantTextResponse(503, 'aiapp-core: service dispatch unavailable\n', attributionHeaders);
+      }
+      if (managedStateful.status === 'revoked') {
+        return constantTextResponse(410, 'aiapp-core: service revoked\n', attributionHeaders);
+      }
+      if (managedStateful.status === 'ok' && managedStateful.devOnly) {
+        const devGate = evaluateDevOnlyDispatchGate({
+          environment: resolution.environment === 'dev' ? 'dev' : 'production',
+          runtimeMode: 'dev-only',
+        });
+        if (devGate.gate === 'refuse') {
+          return refusalResponse(devGate.code, devGate.detail, devGate.httpStatus, attributionHeaders);
+        }
+      }
+    }
+
+    let document: unknown;
+    try {
+      document = parseSafeJson(input.bodyText ?? '{}');
+    } catch {
+      return constantTextResponse(400, 'aiapp-core: service dispatch request rejected\n', attributionHeaders);
+    }
+
+    const envelope = {
+      input: document,
+      context,
+      service: {
+        alias: serviceRef.alias,
+        providerAppId: serviceRef.providerAppId,
+        exportName: serviceRef.exportName,
+        interfaceVersion: serviceRef.interfaceVersion,
+        ...(serviceRef.sideEffect !== undefined ? { sideEffect: serviceRef.sideEffect } : {}),
+      },
+    };
+
+    const swHeaders: Record<string, string> = {
+      'content-type': 'application/json',
+      'x-aiapp-call-id': callId,
+    };
+    const secret = statefulWorker.sessionSecret ?? input.statefulWorkerSessionSecret;
+    if (typeof secret === 'string' && secret.length > 0) {
+      swHeaders['x-aiapp-session'] = await mintWebSessionToken(
+        {
+          id: input.verifiedUser.id,
+          ...(input.verifiedUser.tenantId !== undefined ? { tenantId: input.verifiedUser.tenantId } : {}),
+          scopes: grantedScopes,
+          exp: Math.floor(Date.now() / 1000) + 60,
+          ...(input.verifiedUser.callerKind !== undefined ? { callerKind: input.verifiedUser.callerKind } : {}),
+          ...(input.verifiedUser.agentConfirmed !== undefined ? { agentConfirmed: input.verifiedUser.agentConfirmed } : {}),
+          ...(input.verifiedUser.agentAutoGrantSideEffects !== undefined
+            ? { agentAutoGrantSideEffects: input.verifiedUser.agentAutoGrantSideEffects }
+            : {}),
+        },
+        secret,
+      );
+    }
+
+    const swRequest = new Request(`https://stateful-worker.internal/service/${encodeURIComponent(serviceRef.alias)}`, {
+      method: 'POST',
+      headers: swHeaders,
+      body: JSON.stringify(envelope),
+    });
+
+    let swRes: Response;
+    let swTimeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    try {
+      swRes = await Promise.race([
+        statefulWorker.fetch(swRequest),
+        new Promise<never>((_, reject) => {
+          swTimeoutHandle = setTimeout(() => reject(new Error('service dispatch timeout')), timeoutMs);
+        }),
+      ]);
+    } catch {
+      return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
+    } finally {
+      if (swTimeoutHandle !== undefined) clearTimeout(swTimeoutHandle);
+    }
+
+    const rawBuf = new Uint8Array(await swRes.arrayBuffer());
+    if (rawBuf.byteLength > maxBytes) {
+      return constantTextResponse(502, 'aiapp-core: service response too large\n', attributionHeaders);
+    }
+    const swSideEffect = swRes.headers.get('x-aiapp-side-effect');
+    return {
+      status: swRes.status,
+      headers: baseHeaders({
+        'content-type': swRes.headers.get('content-type') ?? 'application/json',
+        'content-length': String(rawBuf.byteLength),
+        ...(managedStateful?.status === 'ok' ? { 'x-aiapp-provider-release': managedStateful.releaseId } : {}),
+        ...(swSideEffect !== null ? { 'x-aiapp-side-effect': swSideEffect } : {}),
+        ...attributionHeaders,
+      }),
+      body: rawBuf,
+    };
+  }
+
+  if (input.loader === null) {
+    return emptyResponse(404);
   }
 
   if (typeof input.catalog.resolveManagedService !== 'function') {
@@ -522,15 +657,6 @@ export async function handleHostedServiceDispatchRequest(
     globalOutbound: null,
   };
 
-  const context: HostedTrustedCallerContext = {
-    userId: input.verifiedUser.id,
-    ...(input.verifiedUser.tenantId !== undefined ? { tenantId: input.verifiedUser.tenantId } : {}),
-    callerAppId: resolution.appId,
-    callerReleaseId: resolution.releaseId,
-    callId,
-    grantedScopes,
-    ...(input.verifiedUser.callerKind !== undefined ? { callerKind: input.verifiedUser.callerKind } : {}),
-  };
   const envelope = {
     input: document,
     context,
@@ -543,8 +669,6 @@ export async function handleHostedServiceDispatchRequest(
     },
   };
 
-  const timeoutMs = input.timeoutMs ?? DEFAULT_SERVICE_TIMEOUT_MS;
-  const maxBytes = input.maxResponseBytes ?? DEFAULT_SERVICE_MAX_RESPONSE_BYTES;
   const cacheKey = hostedIsolateCacheKey(managed.releaseId, managed.hostModuleDigest, workerConfig, {
     appId: managed.providerAppId,
     hasAppData: appDataBinding !== undefined,
