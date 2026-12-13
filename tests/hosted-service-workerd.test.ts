@@ -19,12 +19,44 @@ const PROVIDER_MODULE_JS = `
 export default {
   async fetch(request, env) {
     const payload = await request.json();
+    let appDataResult = null;
+    if (env.APP_DATA && typeof env.APP_DATA.fetch === 'function') {
+      if (payload.input && payload.input.op === 'write-and-read') {
+        await env.APP_DATA.fetch('https://app-data.internal/kv/state', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ step: 1, by: env.APP_ID }),
+        });
+        const getRes = await env.APP_DATA.fetch('https://app-data.internal/kv/state');
+        const listRes = await env.APP_DATA.fetch('https://app-data.internal/kv?prefix=st');
+        let egressBlocked = false;
+        try {
+          await fetch('https://example.com/');
+        } catch {
+          egressBlocked = true;
+        }
+        appDataResult = {
+          getStatus: getRes.status,
+          getBody: await getRes.json(),
+          listBody: await listRes.json(),
+          egressBlocked,
+        };
+      } else if (payload.input && payload.input.op === 'read-state') {
+        const getRes = await env.APP_DATA.fetch('https://app-data.internal/kv/state');
+        appDataResult = {
+          getStatus: getRes.status,
+          getBody: await getRes.json(),
+        };
+      }
+    }
     return Response.json({
       ok: true,
       echo: payload.input,
       context: payload.context,
       service: payload.service,
       envAppId: env.APP_ID ?? null,
+      hasAppDataBinding: Boolean(env.APP_DATA && typeof env.APP_DATA.fetch === 'function'),
+      appDataResult,
       hasCookieHeader: request.headers.has('cookie'),
       hasAuthHeader: request.headers.has('authorization'),
     });
@@ -35,12 +67,13 @@ export default {
 async function bundleDefaultHostedWorker(outDir: string): Promise<{ workerPath: string; nodeSpecifiers: string[] }> {
   const repoRoot = process.cwd();
   const result = await build({
-    entryPoints: { worker: join(repoRoot, 'src/runtime/hosted-worker.ts') },
+    entryPoints: { worker: join(repoRoot, 'src/runtime/hosted-worker-cf.ts') },
     bundle: true,
     entryNames: '[name]',
     format: 'esm',
     platform: 'browser',
     conditions: ['workerd', 'worker', 'browser'],
+    external: ['cloudflare:workers'],
     target: 'es2022',
     outdir: outDir,
     write: true,
@@ -214,12 +247,18 @@ test('default hostedWorker executes POST /service/<alias> in real workerd env.LO
       origin: callerOrigin,
       serviceRefs: [
         { alias: 'comfyui', providerAppId: 'provider-comfyui', exportName: 'l3', interfaceVersion: 1 },
+        { alias: 'other', providerAppId: 'provider-other', exportName: 'l3', interfaceVersion: 1 },
         { alias: 'devtool', providerAppId: 'provider-devonly', exportName: 'dev', interfaceVersion: 1 },
       ],
     });
     const providerReleaseId = await seedRelease(db, bucket, {
       appId: 'provider-comfyui',
       origin: 'https://comfyui.aiapp.run',
+      hostModuleJs: PROVIDER_MODULE_JS,
+    });
+    await seedRelease(db, bucket, {
+      appId: 'provider-other',
+      origin: 'https://other.aiapp.run',
       hostModuleJs: PROVIDER_MODULE_JS,
     });
     await seedRelease(db, bucket, {
@@ -234,7 +273,7 @@ test('default hostedWorker executes POST /service/<alias> in real workerd env.LO
       SESSION_SECRET,
     );
 
-    // 1. Valid HMAC token -> executes inside real workerd env.LOADER
+    // 1. Valid HMAC token -> executes inside real workerd env.LOADER with live APP_DATA + globalOutbound: null
     const okRes = await sendWorkerdRequest(mf, 'caller.aiapp.run', '/service/comfyui', {
       method: 'POST',
       headers: {
@@ -243,24 +282,84 @@ test('default hostedWorker executes POST /service/<alias> in real workerd env.LO
         cookie: 'domon_session=raw-secret',
         authorization: 'Bearer raw-secret',
       },
-      body: JSON.stringify({ operation: 'comfyListWorkflows', payload: {} }),
+      body: JSON.stringify({ op: 'write-and-read' }),
     });
     expect(okRes.status, await okRes.clone().text()).toBe(200);
     expect(okRes.headers.get('x-aiapp-provider-release')).toBe(providerReleaseId);
     const okJson = (await okRes.json()) as {
       ok: boolean;
       envAppId: string;
+      hasAppDataBinding: boolean;
+      appDataResult: {
+        getStatus: number;
+        getBody: { appId: string; key: string; value: { step: number; by: string } };
+        listBody: { appId: string; keys: string[] };
+        egressBlocked: boolean;
+      };
       hasCookieHeader: boolean;
       hasAuthHeader: boolean;
       context: { userId: string; callerAppId: string; callerReleaseId: string; callId: string };
     };
     expect(okJson.ok).toBe(true);
     expect(okJson.envAppId).toBe('provider-comfyui');
+    expect(okJson.hasAppDataBinding).toBe(true);
+    expect(okJson.appDataResult.getStatus).toBe(200);
+    expect(okJson.appDataResult.getBody).toEqual({
+      appId: 'provider-comfyui',
+      key: 'state',
+      value: { step: 1, by: 'provider-comfyui' },
+    });
+    expect(okJson.appDataResult.listBody).toEqual({ appId: 'provider-comfyui', keys: ['state'] });
+    expect(okJson.appDataResult.egressBlocked).toBe(true);
     expect(okJson.hasCookieHeader).toBe(false);
     expect(okJson.hasAuthHeader).toBe(false);
     expect(okJson.context.userId).toBe('user-workerd-1');
     expect(okJson.context.callerAppId).toBe('caller-app');
     expect(okJson.context.callerReleaseId).toBe(callerReleaseId);
+
+    // 1b. Second provider cannot read provider-comfyui's app_scoped_kv key
+    const otherRes = await sendWorkerdRequest(mf, 'caller.aiapp.run', '/service/other', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-aiapp-session': validToken,
+      },
+      body: JSON.stringify({ op: 'read-state' }),
+    });
+    expect(otherRes.status).toBe(200);
+    const otherJson = (await otherRes.json()) as {
+      envAppId: string;
+      appDataResult: { getStatus: number; getBody: { error: string } };
+    };
+    expect(otherJson.envAppId).toBe('provider-other');
+    expect(otherJson.appDataResult.getStatus).toBe(404);
+    expect(otherJson.appDataResult.getBody.error).toBe('not_found');
+
+    // 1c. Cross-origin HTTP proxy: Host is core-proxy.aiapp.run, signed origin is https://caller.aiapp.run
+    const crossOriginToken = await mintWebSessionToken(
+      {
+        id: 'user-workerd-1',
+        scopes: ['service'],
+        origin: 'https://caller.aiapp.run',
+        exp: Math.floor(Date.now() / 1000) + 120,
+      },
+      SESSION_SECRET,
+    );
+    const crossRes = await sendWorkerdRequest(mf, 'core-proxy.aiapp.run', '/service/comfyui', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-aiapp-session': crossOriginToken,
+      },
+      body: JSON.stringify({ op: 'read-state' }),
+    });
+    expect(crossRes.status).toBe(200);
+    const crossJson = (await crossRes.json()) as {
+      context: { callerAppId: string };
+      appDataResult: { getStatus: number };
+    };
+    expect(crossJson.context.callerAppId).toBe('caller-app');
+    expect(crossJson.appDataResult.getStatus).toBe(200);
 
     // 2. Missing / forged / expired token -> 401
     const noTokenRes = await sendWorkerdRequest(mf, 'caller.aiapp.run', '/service/comfyui', {

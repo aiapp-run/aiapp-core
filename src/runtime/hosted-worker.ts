@@ -10,7 +10,7 @@ import {
 import { handleHostedRequest, type HostedResponse } from './hosted-entry.js';
 import { BASELINE_SECURITY_HEADERS } from './security-headers.js';
 import { createR2ArtifactFace, type R2BucketLike } from './r2-artifacts.js';
-import { verifyWebSessionToken } from './web-session-token.js';
+import { canonicalHttpOrigin, verifyWebSessionToken } from './web-session-token.js';
 
 export interface HostedWorkerEnv {
   readonly CATALOG_DB: D1DatabaseLike;
@@ -25,14 +25,18 @@ export interface HostedWorkerHandlerOptions {
   readonly framePolicy?: FrameEmbeddingPolicy;
   readonly verifySession?: (
     request: Request,
-  ) => Promise<{ readonly id: string } | null> | { readonly id: string } | null;
+  ) =>
+    | Promise<{ readonly id: string; readonly origin?: string } | null>
+    | { readonly id: string; readonly origin?: string }
+    | null;
+  readonly resolveCapabilityBinding?: (appId: string, bindings: HostedWorkerBindings) => unknown;
 }
 
 const SERVICE_PATH_RE = /^\/service\/([A-Za-z0-9._-]+)$/;
 
 type HostedOriginScheme = 'https' | 'http';
 
-type HostedWorkerBindings = {
+export type HostedWorkerBindings = {
   readonly catalog: D1DatabaseLike;
   readonly artifacts: R2BucketLike;
   readonly loader: HostedLoaderBinding | null;
@@ -47,7 +51,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isD1DatabaseLike(value: unknown): value is D1DatabaseLike {
+export function isD1DatabaseLike(value: unknown): value is D1DatabaseLike {
   if (!isRecord(value)) return false;
   return (
     typeof value['prepare'] === 'function' &&
@@ -219,10 +223,19 @@ function framePolicyFromBindings(bindings: HostedWorkerBindings): FrameEmbedding
   return parseFrameEmbeddingPolicy(parseSafeJson(bindings.framePolicyJson));
 }
 
-export type HostedWorkerHandler = (request: Request, env: unknown) => Promise<Response>;
+function resolveCtxAppDataBridge(ctx: unknown): ((appId: string) => unknown) | undefined {
+  if (!isRecord(ctx)) return undefined;
+  const exportsValue = ctx['exports'];
+  if (!isRecord(exportsValue)) return undefined;
+  const appDataBridge = exportsValue['AppDataBridge'];
+  if (typeof appDataBridge !== 'function') return undefined;
+  return (appId: string) => appDataBridge({ props: { appId } });
+}
+
+export type HostedWorkerHandler = (request: Request, env: unknown, ctx?: unknown) => Promise<Response>;
 
 export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = {}): HostedWorkerHandler {
-  return async (request, env) => {
+  return async (request, env, ctx) => {
     try {
       const bindings = parseBindings(env);
       if (bindings === null) return errorSecurityResponse(503, 'aiapp-core: hosted service unavailable\n');
@@ -271,7 +284,7 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
             return errorSecurityResponse(400, 'aiapp-core: dispatch request rejected\n');
           }
         }
-        let verifiedUser: { readonly id: string } | null = null;
+        let verifiedUser: { readonly id: string; readonly origin?: string } | null = null;
         if (options.verifySession !== undefined) {
           verifiedUser = await options.verifySession(request);
         } else if (bindings.sessionSecret !== undefined && bindings.sessionSecret.length > 0) {
@@ -279,13 +292,23 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           if (token !== null) {
             const verified = await verifyWebSessionToken(token, bindings.sessionSecret);
             if (verified !== null) {
-              verifiedUser = { id: verified.id };
+              verifiedUser = {
+                id: verified.id,
+                ...(verified.origin !== undefined ? { origin: verified.origin } : {}),
+              };
             }
           }
         }
+        const signedOrigin =
+          verifiedUser?.origin !== undefined ? canonicalHttpOrigin(verifiedUser.origin) : null;
+        const serviceUrl = signedOrigin !== null ? `${signedOrigin}${pathname}` : url;
+        const resolveCapabilityBinding =
+          options.resolveCapabilityBinding !== undefined
+            ? (appId: string) => options.resolveCapabilityBinding!(appId, bindings)
+            : resolveCtxAppDataBridge(ctx);
         const outcome = await handleHostedServiceDispatchRequest({
           method: request.method,
-          url,
+          url: serviceUrl,
           alias,
           bodyText,
           verifiedUser,
@@ -295,6 +318,7 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           artifacts: createR2ArtifactFace(bindings.artifacts),
           loader: bindings.loader,
           capabilityBridgeStore: new D1AppScopedKvStore(bindings.catalog),
+          ...(resolveCapabilityBinding !== undefined ? { resolveCapabilityBinding } : {}),
         });
         return toResponse(outcome);
       }
@@ -317,8 +341,8 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
 const hostedWorkerHandler = createHostedWorkerHandler();
 
 const hostedWorker = {
-  fetch(request: Request, env: HostedWorkerEnv): Promise<Response> {
-    return hostedWorkerHandler(request, env);
+  fetch(request: Request, env: HostedWorkerEnv, ctx?: unknown): Promise<Response> {
+    return hostedWorkerHandler(request, env, ctx);
   },
 };
 

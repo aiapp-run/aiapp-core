@@ -3,7 +3,23 @@ import { parseSafeJson } from '../contracts/safe-json.js';
 export interface WebSessionUser {
   readonly id: string;
   readonly scopes: readonly string[];
+  readonly origin?: string;
   readonly exp?: number;
+}
+
+const MAX_ORIGIN_LENGTH = 256;
+
+export function canonicalHttpOrigin(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_ORIGIN_LENGTH) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (parsed.username !== '' || parsed.password !== '') return null;
+    if (parsed.origin !== raw) return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
 }
 
 const MAX_SESSION_TOKEN_BYTES = 16 * 1024;
@@ -74,10 +90,17 @@ export async function mintWebSessionToken(user: WebSessionUser, secret: string):
   if (typeof secret !== 'string' || secret.length === 0) {
     throw new Error('aiapp-core: session secret must be a non-empty string');
   }
-  const payload: { id: string; scopes: string[]; exp?: number } = {
+  const payload: { id: string; scopes: string[]; origin?: string; exp?: number } = {
     id: user.id,
     scopes: [...user.scopes],
   };
+  if (user.origin !== undefined) {
+    const normalizedOrigin = canonicalHttpOrigin(user.origin);
+    if (normalizedOrigin === null) {
+      throw new Error('aiapp-core: WebSessionUser.origin must be a valid http(s) origin');
+    }
+    payload.origin = normalizedOrigin;
+  }
   if (user.exp !== undefined) {
     if (typeof user.exp !== 'number' || !Number.isSafeInteger(user.exp) || user.exp <= 0) {
       throw new Error('aiapp-core: WebSessionUser.exp must be a positive safe integer');
@@ -123,9 +146,16 @@ export async function verifyWebSessionToken(
 
   const id = parsed['id'];
   const scopes = parsed['scopes'];
+  const rawOrigin = parsed['origin'];
   const exp = parsed['exp'];
   if (typeof id !== 'string' || id.length === 0) return null;
   if (!Array.isArray(scopes) || !scopes.every((s): s is string => typeof s === 'string')) return null;
+  let origin: string | undefined;
+  if (rawOrigin !== undefined) {
+    const normalizedOrigin = canonicalHttpOrigin(rawOrigin);
+    if (normalizedOrigin === null) return null;
+    origin = normalizedOrigin;
+  }
   if (exp !== undefined) {
     if (typeof exp !== 'number' || !Number.isSafeInteger(exp) || exp * 1000 <= nowMs) {
       return null;
@@ -135,6 +165,7 @@ export async function verifyWebSessionToken(
   return {
     id,
     scopes: [...scopes],
+    ...(origin !== undefined ? { origin } : {}),
     ...(exp !== undefined ? { exp } : {}),
   };
 }

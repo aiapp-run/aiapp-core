@@ -141,6 +141,7 @@ function hostedIsolateCacheKey(
   releaseId: string,
   moduleDigest: string,
   config: HostedLoaderWorkerConfig,
+  extraScope?: { readonly appId?: string; readonly hasAppData?: boolean },
 ): string {
   return `aiapp-hosted-dispatch:${sha256Hex(
     canonicalJson({
@@ -152,11 +153,17 @@ function hostedIsolateCacheKey(
       mainModule: config.mainModule,
       limits: { cpuMs: config.limits.cpuMs, subRequests: config.limits.subRequests },
       globalOutbound: null,
+      ...(extraScope?.appId !== undefined ? { appId: extraScope.appId } : {}),
+      ...(extraScope?.hasAppData !== undefined ? { hasAppData: extraScope.hasAppData } : {}),
     }),
   )}`;
 }
 
-function createHostedLoaderPlugin(loader: HostedLoaderBinding, releaseId: string): LoaderPlugin {
+function createHostedLoaderPlugin(
+  loader: HostedLoaderBinding,
+  releaseId: string,
+  extraScope?: { readonly appId?: string; readonly hasAppData?: boolean },
+): LoaderPlugin {
   return {
     async get(_callerKey, makeWorker) {
       const config = await makeWorker({ plugins: [] });
@@ -166,7 +173,7 @@ function createHostedLoaderPlugin(loader: HostedLoaderBinding, releaseId: string
         throw new Error('aiapp-core: isolate load failed');
       }
       const moduleDigest = `sha256:${sha256Hex(mainModuleText)}`;
-      const stub = await loader.get(hostedIsolateCacheKey(releaseId, moduleDigest, config), async () => config);
+      const stub = await loader.get(hostedIsolateCacheKey(releaseId, moduleDigest, config, extraScope), async () => config);
       if (stub === null) {
         throw new Error('aiapp-core: isolate load failed');
       }
@@ -299,6 +306,7 @@ export interface HostedServiceDispatchRequestInput {
   readonly artifacts: HostedArtifactFace;
   readonly loader: HostedLoaderBinding | null;
   readonly capabilityBridgeStore?: AppScopedKvStore;
+  readonly resolveCapabilityBinding?: (appId: string) => unknown;
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
 }
@@ -411,13 +419,24 @@ export async function handleHostedServiceDispatchRequest(
           appId: managed.providerAppId,
           store: input.capabilityBridgeStore,
         });
+  const appDataBinding =
+    input.resolveCapabilityBinding === undefined
+      ? undefined
+      : input.resolveCapabilityBinding(managed.providerAppId);
+  const isolateEnv: Record<string, unknown> = {};
+  if (capabilityBridge !== undefined || appDataBinding !== undefined) {
+    isolateEnv['APP_ID'] = managed.providerAppId;
+  }
+  if (appDataBinding !== undefined) {
+    isolateEnv['APP_DATA'] = appDataBinding;
+  }
 
   const workerConfig: HostedLoaderWorkerConfig = {
     compatibilityDate: ISOLATE_COMPATIBILITY_DATE,
     compatibilityFlags: ISOLATE_COMPATIBILITY_FLAGS,
     mainModule: ISOLATE_MAIN_MODULE,
     modules: { [ISOLATE_MAIN_MODULE]: { js: moduleText } },
-    env: capabilityBridge === undefined ? {} : { APP_ID: capabilityBridge.appId },
+    env: isolateEnv,
     limits: { cpuMs: 50, subRequests: 16 },
     globalOutbound: null,
   };
@@ -442,7 +461,10 @@ export async function handleHostedServiceDispatchRequest(
 
   const timeoutMs = input.timeoutMs ?? DEFAULT_SERVICE_TIMEOUT_MS;
   const maxBytes = input.maxResponseBytes ?? DEFAULT_SERVICE_MAX_RESPONSE_BYTES;
-  const cacheKey = hostedIsolateCacheKey(managed.releaseId, managed.hostModuleDigest, workerConfig);
+  const cacheKey = hostedIsolateCacheKey(managed.releaseId, managed.hostModuleDigest, workerConfig, {
+    appId: managed.providerAppId,
+    hasAppData: appDataBinding !== undefined,
+  });
   const stub = await input.loader.get(cacheKey, async () => workerConfig);
   const isolateRequest = new Request(`https://isolate.internal/service/${encodeURIComponent(serviceRef.alias)}`, {
     method: 'POST',
