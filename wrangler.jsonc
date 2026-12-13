@@ -29,6 +29,24 @@
     "staging": {
       "name": "aiapp-core-staging",
       "workers_dev": false,
+      "d1_databases": [
+        {
+          "binding": "CATALOG_DB",
+          "database_name": "aiapp-core-catalog-staging",
+          "database_id": "00000000-0000-0000-0000-000000000002"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "ARTIFACTS_BUCKET",
+          "bucket_name": "aiapp-core-artifacts-staging"
+        }
+      ],
+      "worker_loaders": [
+        {
+          "binding": "LOADER"
+        }
+      ],
       "services": [
         {
           "binding": "STATEFUL_WORKER_AIAPP_GITCELL",
@@ -42,6 +60,24 @@
     "production": {
       "name": "aiapp-core-prod",
       "workers_dev": false,
+      "d1_databases": [
+        {
+          "binding": "CATALOG_DB",
+          "database_name": "aiapp-core-catalog-prod",
+          "database_id": "00000000-0000-0000-0000-000000000003"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "ARTIFACTS_BUCKET",
+          "bucket_name": "aiapp-core-artifacts-prod"
+        }
+      ],
+      "worker_loaders": [
+        {
+          "binding": "LOADER"
+        }
+      ],
       "services": [
         {
           "binding": "STATEFUL_WORKER_AIAPP_GITCELL",
