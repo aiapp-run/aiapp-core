@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import { buildApp } from '../src/build/index.js';
+import { parseJsonText } from '../src/build/repro-json.js';
 import {
   ContractError,
   MAX_ALLOWED_EGRESS,
@@ -488,8 +489,55 @@ test('buildApp enforces requiredServices binding, locks optional fields, and pre
     };
     expect(canonicalJson(legacyRes.lock)).toBe(canonicalJson(legacyExpectedShape));
     expect(digestOfJson(legacyRes.lock)).toBe(digestOfJson(legacyExpectedShape));
-    const lockOnDisk = JSON.parse(readFileSync(join(legacyRes.workDir, 'lock.json'), 'utf8'));
+    const lockOnDisk = parseJsonText(
+      readFileSync(join(legacyRes.workDir, 'lock.json'), 'utf8'),
+      'lock.json',
+      'composition lock',
+    );
     expect(digestOfJson(lockOnDisk)).toBe(legacyRes.releaseId);
+
+    // 4. Manifest-level requiredServices fails closed when unbound
+    writeFileSync(
+      join(pluginDir, 'plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'hello-plugin',
+        version: '1.0.0',
+        requiredServices: ['billing-svc'],
+        exports: {
+          shell: { kind: 'shell', entry: './shell.html' },
+          client: { kind: 'client', entry: './client.ts' },
+        },
+      }),
+    );
+    await expect(
+      buildApp({
+        appJsonPath: legacyAppPath,
+        workDir: join(scratch, 'work-manifest-req-fail'),
+        pluginDirs: { 'hello-plugin': pluginDir },
+      }),
+    ).rejects.toThrow(ContractError);
+
+    // 5. Unselected export's requiredServices does not fail buildApp
+    writeFileSync(
+      join(pluginDir, 'plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'hello-plugin',
+        version: '1.0.0',
+        exports: {
+          shell: { kind: 'shell', entry: './shell.html' },
+          client: { kind: 'client', entry: './client.ts' },
+          unused: { kind: 'view', entry: './client.ts', requiredServices: ['unselected-svc'] },
+        },
+      }),
+    );
+    const unselectedOk = await buildApp({
+      appJsonPath: legacyAppPath,
+      workDir: join(scratch, 'work-unselected-ok'),
+      pluginDirs: { 'hello-plugin': pluginDir },
+    });
+    expect(unselectedOk.releaseId).toMatch(/^sha256:[0-9a-f]{64}$/);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
