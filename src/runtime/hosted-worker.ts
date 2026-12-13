@@ -232,6 +232,16 @@ function resolveCtxAppDataBridge(ctx: unknown): ((appId: string) => unknown) | u
   return (appId: string) => appDataBridge({ props: { appId } });
 }
 
+function safeRequestPathname(request: Request): string | null {
+  try {
+    const url = new URL(request.url);
+    if (url.username !== '' || url.password !== '') return null;
+    return url.pathname;
+  } catch {
+    return null;
+  }
+}
+
 export type HostedWorkerHandler = (request: Request, env: unknown, ctx?: unknown) => Promise<Response>;
 
 export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = {}): HostedWorkerHandler {
@@ -240,13 +250,70 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
       const bindings = parseBindings(env);
       if (bindings === null) return errorSecurityResponse(503, 'aiapp-core: hosted service unavailable\n');
 
-      const origin = canonicalHostedOrigin(bindings.scheme, request.headers.get('host'));
-      if (origin === null) return emptySecurityResponse(404);
+      const hostOrigin = canonicalHostedOrigin(bindings.scheme, request.headers.get('host'));
+      const pathname = safeRequestPathname(request);
+      if (pathname === null) return emptySecurityResponse(404);
 
-      const url = hostedRequestUrl(request, origin);
+      const serviceMatch = SERVICE_PATH_RE.exec(pathname);
+      if (serviceMatch !== null) {
+        const alias = serviceMatch[1] ?? '';
+        let verifiedUser: { readonly id: string; readonly origin?: string } | null = null;
+        if (options.verifySession !== undefined) {
+          verifiedUser = await options.verifySession(request);
+        } else if (bindings.sessionSecret !== undefined && bindings.sessionSecret.length > 0) {
+          const token = request.headers.get('x-aiapp-session');
+          if (token !== null) {
+            const verified = await verifyWebSessionToken(token, bindings.sessionSecret);
+            if (verified !== null) {
+              verifiedUser = {
+                id: verified.id,
+                ...(verified.origin !== undefined ? { origin: verified.origin } : {}),
+              };
+            }
+          }
+        }
+        const signedOrigin =
+          verifiedUser?.origin !== undefined ? canonicalHttpOrigin(verifiedUser.origin) : null;
+        const effectiveOrigin = signedOrigin ?? hostOrigin;
+        if (effectiveOrigin === null) return emptySecurityResponse(404);
+
+        let bodyText: string | null = null;
+        if (request.method.toUpperCase() === 'POST' && bindings.loader !== null) {
+          try {
+            bodyText = await readBoundedDispatchBody(request);
+          } catch (err) {
+            if (err instanceof DispatchBodyTooLargeError) {
+              return errorSecurityResponse(413, 'aiapp-core: dispatch request too large\n');
+            }
+            return errorSecurityResponse(400, 'aiapp-core: dispatch request rejected\n');
+          }
+        }
+        const resolveCapabilityBinding =
+          options.resolveCapabilityBinding !== undefined
+            ? (appId: string) => options.resolveCapabilityBinding!(appId, bindings)
+            : resolveCtxAppDataBridge(ctx);
+        const outcome = await handleHostedServiceDispatchRequest({
+          method: request.method,
+          url: `${effectiveOrigin}${pathname}`,
+          alias,
+          bodyText,
+          verifiedUser,
+          claimedUser: request.headers.get('x-aiapp-user'),
+          claimedUserId: request.headers.get('x-aiapp-user-id'),
+          catalog: new D1HostedCatalogFace(bindings.catalog),
+          artifacts: createR2ArtifactFace(bindings.artifacts),
+          loader: bindings.loader,
+          capabilityBridgeStore: new D1AppScopedKvStore(bindings.catalog),
+          ...(resolveCapabilityBinding !== undefined ? { resolveCapabilityBinding } : {}),
+        });
+        return toResponse(outcome);
+      }
+
+      if (hostOrigin === null) return emptySecurityResponse(404);
+
+      const url = hostedRequestUrl(request, hostOrigin);
       if (url === null) return emptySecurityResponse(404);
 
-      const pathname = new URL(url).pathname;
       if (pathname === '/host') {
         let bodyText: string | null = null;
         if (request.method.toUpperCase() === 'POST' && bindings.loader !== null) {
@@ -266,59 +333,6 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           catalog: new D1HostedCatalogFace(bindings.catalog),
           artifacts: createR2ArtifactFace(bindings.artifacts),
           loader: bindings.loader,
-        });
-        return toResponse(outcome);
-      }
-
-      const serviceMatch = SERVICE_PATH_RE.exec(pathname);
-      if (serviceMatch !== null) {
-        const alias = serviceMatch[1] ?? '';
-        let bodyText: string | null = null;
-        if (request.method.toUpperCase() === 'POST' && bindings.loader !== null) {
-          try {
-            bodyText = await readBoundedDispatchBody(request);
-          } catch (err) {
-            if (err instanceof DispatchBodyTooLargeError) {
-              return errorSecurityResponse(413, 'aiapp-core: dispatch request too large\n');
-            }
-            return errorSecurityResponse(400, 'aiapp-core: dispatch request rejected\n');
-          }
-        }
-        let verifiedUser: { readonly id: string; readonly origin?: string } | null = null;
-        if (options.verifySession !== undefined) {
-          verifiedUser = await options.verifySession(request);
-        } else if (bindings.sessionSecret !== undefined && bindings.sessionSecret.length > 0) {
-          const token = request.headers.get('x-aiapp-session');
-          if (token !== null) {
-            const verified = await verifyWebSessionToken(token, bindings.sessionSecret);
-            if (verified !== null) {
-              verifiedUser = {
-                id: verified.id,
-                ...(verified.origin !== undefined ? { origin: verified.origin } : {}),
-              };
-            }
-          }
-        }
-        const signedOrigin =
-          verifiedUser?.origin !== undefined ? canonicalHttpOrigin(verifiedUser.origin) : null;
-        const serviceUrl = signedOrigin !== null ? `${signedOrigin}${pathname}` : url;
-        const resolveCapabilityBinding =
-          options.resolveCapabilityBinding !== undefined
-            ? (appId: string) => options.resolveCapabilityBinding!(appId, bindings)
-            : resolveCtxAppDataBridge(ctx);
-        const outcome = await handleHostedServiceDispatchRequest({
-          method: request.method,
-          url: serviceUrl,
-          alias,
-          bodyText,
-          verifiedUser,
-          claimedUser: request.headers.get('x-aiapp-user'),
-          claimedUserId: request.headers.get('x-aiapp-user-id'),
-          catalog: new D1HostedCatalogFace(bindings.catalog),
-          artifacts: createR2ArtifactFace(bindings.artifacts),
-          loader: bindings.loader,
-          capabilityBridgeStore: new D1AppScopedKvStore(bindings.catalog),
-          ...(resolveCapabilityBinding !== undefined ? { resolveCapabilityBinding } : {}),
         });
         return toResponse(outcome);
       }

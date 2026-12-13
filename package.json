@@ -40,6 +40,10 @@
       "types": "./dist/runtime/hosted-worker.d.ts",
       "import": "./dist/runtime/hosted-worker.js"
     },
+    "./runtime/hosted-worker-cf": {
+      "types": "./dist/runtime/hosted-worker-cf.d.ts",
+      "import": "./dist/runtime/hosted-worker-cf.js"
+    },
     "./runtime/app-capability-bridge": {
       "types": "./dist/runtime/app-capability-bridge.d.ts",
       "import": "./dist/runtime/app-capability-bridge.js"

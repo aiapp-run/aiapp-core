@@ -361,6 +361,24 @@ test('default hostedWorker executes POST /service/<alias> in real workerd env.LO
     expect(crossJson.context.callerAppId).toBe('caller-app');
     expect(crossJson.appDataResult.getStatus).toBe(200);
 
+    // 1d. Loopback Host (e.g. 127.0.0.1:8788) with signed origin succeeds 200; without signed origin stays 404
+    const loopbackOkRes = await sendWorkerdRequest(mf, '127.0.0.1:8788', '/service/comfyui', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-aiapp-session': crossOriginToken,
+      },
+      body: JSON.stringify({ op: 'read-state' }),
+    });
+    expect(loopbackOkRes.status).toBe(200);
+
+    const loopbackNoTokenRes = await sendWorkerdRequest(mf, '127.0.0.1:8788', '/service/comfyui', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(loopbackNoTokenRes.status).toBe(404);
+
     // 2. Missing / forged / expired token -> 401
     const noTokenRes = await sendWorkerdRequest(mf, 'caller.aiapp.run', '/service/comfyui', {
       method: 'POST',
