@@ -33,7 +33,7 @@
         {
           "binding": "CATALOG_DB",
           "database_name": "aiapp-core-catalog-staging",
-          "database_id": "00000000-0000-0000-0000-000000000002"
+          "database_id": "REPLACE_WITH_STAGING_D1_DATABASE_ID"
         }
       ],
       "r2_buckets": [
@@ -64,7 +64,7 @@
         {
           "binding": "CATALOG_DB",
           "database_name": "aiapp-core-catalog-prod",
-          "database_id": "00000000-0000-0000-0000-000000000003"
+          "database_id": "REPLACE_WITH_PROD_D1_DATABASE_ID"
         }
       ],
       "r2_buckets": [
