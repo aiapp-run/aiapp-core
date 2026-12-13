@@ -78,6 +78,7 @@
  *   pending_dns -> active -> revoked transition table, reserved-suffix
  *   admission gate, resolved-address SSRF segment classification)
  */
+export * from './app-package-manifest.js';
 export * from './appdata.js';
 export * from './app-oauth.js';
 export * from './composable-mount.js';
