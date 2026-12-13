@@ -10,7 +10,16 @@
  * silently repaired.
  */
 import { ContractError } from './errors.js';
-import type { Digest, KernelIdentityValidationOptions } from './types.js';
+import {
+  EXECUTION_TARGETS,
+  RENDER_MODES,
+  SERVICE_SIDE_EFFECTS,
+  type Digest,
+  type ExecutionTarget,
+  type KernelIdentityValidationOptions,
+  type RenderMode,
+  type ServiceSideEffect,
+} from './types.js';
 
 export const ID_PATTERN = /^[a-z][a-z0-9-]*$/;
 export const VIEW_ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
@@ -18,7 +27,14 @@ export const VERSION_PATTERN = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 export const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 export const COMMIT_SHA1_PATTERN = /^[0-9a-f]{40}$/;
 export const LOCAL_ORIGIN_PATTERN = /^http:\/\/(127\.0\.0\.1|localhost):\d+$/;
+export const SERVICE_ALIAS_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/;
 const PUBLIC_PAGE_SEGMENT_PATTERN = /^[a-z0-9-]+$/;
+
+/** Maximum number of canonical `allowedEgress` origins per manifest. */
+export const MAX_ALLOWED_EGRESS = 32;
+
+/** Maximum number of `requiredServices` aliases per manifest. */
+export const MAX_REQUIRED_SERVICES = 64;
 
 /** Maximum number of author-declared `publicPages` entries per app. */
 export const MAX_PUBLIC_PAGES = 4;
@@ -567,4 +583,119 @@ export function isValidPublicPagePath(value: unknown): value is string {
   } catch {
     return false;
   }
+}
+
+export function expectRenderMode(value: unknown, where: string): RenderMode {
+  if (value !== 'static' && value !== 'ssr') {
+    throw new ContractError(
+      `${where}: expected one of ${RENDER_MODES.map((m) => JSON.stringify(m)).join(' | ')}, got ${fmt(value)}`,
+    );
+  }
+  return value;
+}
+
+export function expectExecutionTarget(value: unknown, where: string): ExecutionTarget {
+  if (
+    value !== 'shared-isolate' &&
+    value !== 'stateful-worker' &&
+    value !== 'external-sandbox'
+  ) {
+    throw new ContractError(
+      `${where}: expected one of ${EXECUTION_TARGETS.map((t) => JSON.stringify(t)).join(' | ')}, got ${fmt(value)}`,
+    );
+  }
+  return value;
+}
+
+export function expectServiceSideEffect(value: unknown, where: string): ServiceSideEffect {
+  if (
+    value !== 'read' &&
+    value !== 'write' &&
+    value !== 'destructive' &&
+    value !== 'billing'
+  ) {
+    throw new ContractError(
+      `${where}: expected one of ${SERVICE_SIDE_EFFECTS.map((s) => JSON.stringify(s)).join(' | ')}, got ${fmt(value)}`,
+    );
+  }
+  return value;
+}
+
+export function expectAllowedEgressList(value: unknown, where: string): string[] {
+  const arr = expectArray(value, where);
+  if (arr.length > MAX_ALLOWED_EGRESS) {
+    throw new ContractError(
+      `${where}: at most ${MAX_ALLOWED_EGRESS} allowedEgress origins may be declared (got ${arr.length})`,
+    );
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const [index, raw] of arr.entries()) {
+    const itemWhere = `${where}[${index}]`;
+    const item = expectNonEmptyString(raw, itemWhere);
+    if (item.length > 256) {
+      throw new ContractError(
+        `${itemWhere}: allowedEgress origin must be at most 256 characters (got ${item.length})`,
+      );
+    }
+    if (item.trim() !== item) {
+      throw new ContractError(
+        `${itemWhere}: allowedEgress origin must not contain leading or trailing whitespace (got ${JSON.stringify(item)})`,
+      );
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(item);
+    } catch {
+      throw new ContractError(
+        `${itemWhere}: expected a canonical http(s) origin, got ${JSON.stringify(item)}`,
+      );
+    }
+    if (
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      parsed.origin !== item
+    ) {
+      throw new ContractError(
+        `${itemWhere}: expected a canonical http(s) origin without credentials, path, query, fragment, or non-canonical casing/port, got ${JSON.stringify(item)}`,
+      );
+    }
+    if (seen.has(item)) {
+      throw new ContractError(
+        `${itemWhere}: duplicate allowedEgress origin ${JSON.stringify(item)} (origins must be unique)`,
+      );
+    }
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
+export function expectRequiredServicesList(value: unknown, where: string): string[] {
+  const arr = expectArray(value, where);
+  if (arr.length > MAX_REQUIRED_SERVICES) {
+    throw new ContractError(
+      `${where}: at most ${MAX_REQUIRED_SERVICES} requiredServices aliases may be declared (got ${arr.length})`,
+    );
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const [index, raw] of arr.entries()) {
+    const itemWhere = `${where}[${index}]`;
+    const alias = expectPattern(
+      raw,
+      itemWhere,
+      SERVICE_ALIAS_PATTERN,
+      'a service alias matching /^[a-z][a-z0-9._-]{0,63}$/',
+    );
+    if (seen.has(alias)) {
+      throw new ContractError(
+        `${itemWhere}: duplicate requiredServices alias ${JSON.stringify(alias)} (aliases must be unique)`,
+      );
+    }
+    seen.add(alias);
+    out.push(alias);
+  }
+  return out;
 }

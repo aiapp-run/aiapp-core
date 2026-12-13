@@ -13,6 +13,18 @@
 /** Content digest: `"sha256:"` followed by 64 lowercase hex characters. */
 export type Digest = string;
 
+/** Supported rendering modes for an AI App (`package.json#aiapp` / `app.json`). */
+export const RENDER_MODES = ['static', 'ssr'] as const;
+export type RenderMode = (typeof RENDER_MODES)[number];
+
+/** Supported execution targets for an AI App (`package.json#aiapp` / `app.json`). */
+export const EXECUTION_TARGETS = ['shared-isolate', 'stateful-worker', 'external-sandbox'] as const;
+export type ExecutionTarget = (typeof EXECUTION_TARGETS)[number];
+
+/** Side-effect classification for host exports and service references. */
+export const SERVICE_SIDE_EFFECTS = ['read', 'write', 'destructive', 'billing'] as const;
+export type ServiceSideEffect = (typeof SERVICE_SIDE_EFFECTS)[number];
+
 /**
  * Kind of an exported plugin artifact.
  *
@@ -71,6 +83,11 @@ export interface PluginExportDecl {
    * when omitted). Only allowed when `kind === 'host'`.
    */
   interfaceVersion?: number;
+  /**
+   * Optional side-effect classification for host exports. Only allowed when
+   * `kind === 'host'`.
+   */
+  sideEffect?: ServiceSideEffect;
   /** Optional cross-package export dependencies (`aiapp:dep/<packageId>/<exportName>`). */
   dependencies?: ExportDependencyDecl[];
   /**
@@ -80,6 +97,16 @@ export interface PluginExportDecl {
    * static HTML exports (`shell`, `public-detail`).
    */
   sharedExternals?: string[];
+  /**
+   * Optional service aliases required by this export. Not allowed on static
+   * HTML exports (`shell`, `public-detail`).
+   */
+  requiredServices?: string[];
+  /**
+   * Optional canonical `http(s)` egress origins declared by this export. Not
+   * allowed on static HTML exports (`shell`, `public-detail`).
+   */
+  allowedEgress?: string[];
 }
 
 /** Parsed and validated shape of a `plugin.json` file. */
@@ -90,6 +117,10 @@ export interface PluginManifest {
   exports: Record<string, PluginExportDecl>;
   /** Optional manifest-wide host-provided shared external specifiers inherited by JS exports. */
   sharedExternals?: string[];
+  /** Optional manifest-wide service aliases required by this plugin. */
+  requiredServices?: string[];
+  /** Optional manifest-wide canonical `http(s)` egress origins declared by this plugin. */
+  allowedEgress?: string[];
 }
 
 /** A plugin referenced by an app declaration. */
@@ -199,6 +230,7 @@ export interface AppServiceRef {
   exportName: string;
   interfaceVersion: number;
   scopes?: readonly string[];
+  sideEffect?: ServiceSideEffect;
 }
 
 /**
@@ -510,6 +542,10 @@ export interface AppDeclaration {
   environment: 'local';
   /** Exact local origins, e.g. `http://localhost:8787` (no path, no query). */
   domains: string[];
+  render?: RenderMode;
+  executionTarget?: ExecutionTarget;
+  allowedEgress?: string[];
+  requiredServices?: string[];
   plugins: AppPluginRef[];
   views?: AppViewsDecl;
   /**
@@ -638,7 +674,14 @@ export interface PublishedExportInput {
 export interface CompositionLock {
   schemaVersion: 1;
   kernel: { name: 'aiapp-core'; version: string };
-  app: { id: string; environment: 'local'; domains: string[] };
+  app: {
+    id: string;
+    environment: 'local';
+    domains: string[];
+    render?: RenderMode;
+    executionTarget?: ExecutionTarget;
+    allowedEgress?: string[];
+  };
   plugins: {
     id: string;
     version: string;

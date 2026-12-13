@@ -12,14 +12,18 @@ import {
   parseManifestPackageId,
 } from './plugin-manifest.js';
 import { parsePluginManifest } from './parse.js';
-import type { PluginExportDecl, PluginManifest } from './types.js';
+import type { ExecutionTarget, PluginExportDecl, PluginManifest, RenderMode } from './types.js';
 import {
+  expectAllowedEgressList,
   expectArray,
   expectBoolean,
   expectCanonicalRelativePath,
+  expectExecutionTarget,
   expectKnownFields,
   expectNonEmptyString,
   expectObject,
+  expectRenderMode,
+  expectRequiredServicesList,
   expectSafePluginEntry,
   expectUniqueStringList,
   expectPattern,
@@ -69,6 +73,10 @@ const AIAPP_BUILD_CAPABILITY_SET: ReadonlySet<string> = new Set(AIAPP_BUILD_CAPA
 export interface AiappBuildNamespace {
   phase: 'build';
   kind?: string;
+  render?: RenderMode;
+  executionTarget?: ExecutionTarget;
+  allowedEgress?: string[];
+  requiredServices?: string[];
   staticHtml?: boolean;
   publicPages?: boolean;
   devProfile?: boolean;
@@ -277,6 +285,10 @@ export function parseAiappBuildNamespace(raw: unknown, where = 'package.json.aia
   expectKnownFields(obj, where, [
     'phase',
     'kind',
+    'render',
+    'executionTarget',
+    'allowedEgress',
+    'requiredServices',
     'staticHtml',
     'publicPages',
     'devProfile',
@@ -292,6 +304,21 @@ export function parseAiappBuildNamespace(raw: unknown, where = 'package.json.aia
   const out: AiappBuildNamespace = { phase: 'build' };
   if (obj['kind'] !== undefined) {
     out.kind = expectNonEmptyString(obj['kind'], `${where}.kind`);
+  }
+  if (obj['render'] !== undefined) {
+    out.render = expectRenderMode(obj['render'], `${where}.render`);
+  }
+  if (obj['executionTarget'] !== undefined) {
+    out.executionTarget = expectExecutionTarget(obj['executionTarget'], `${where}.executionTarget`);
+  }
+  if (obj['allowedEgress'] !== undefined) {
+    out.allowedEgress = expectAllowedEgressList(obj['allowedEgress'], `${where}.allowedEgress`);
+  }
+  if (obj['requiredServices'] !== undefined) {
+    out.requiredServices = expectRequiredServicesList(
+      obj['requiredServices'],
+      `${where}.requiredServices`,
+    );
   }
   if (obj['staticHtml'] !== undefined) {
     out.staticHtml = expectBoolean(obj['staticHtml'], `${where}.staticHtml`);
@@ -457,6 +484,8 @@ export function parseDshDualNamespacePackage(
       ),
       exports: orderedExports,
       ...(dsh?.sharedExternals !== undefined ? { sharedExternals: dsh.sharedExternals } : {}),
+      ...(aiapp?.requiredServices !== undefined ? { requiredServices: aiapp.requiredServices } : {}),
+      ...(aiapp?.allowedEgress !== undefined ? { allowedEgress: aiapp.allowedEgress } : {}),
     };
   }
 

@@ -24,15 +24,20 @@ import {
   DIGEST_DESCRIPTION,
   DIGEST_PATTERN,
   ID_PATTERN,
+  MAX_ALLOWED_EGRESS,
   MAX_PUBLIC_PAGES,
+  MAX_REQUIRED_SERVICES,
   PUBLIC_PAGE_RESERVED_PATHS,
   PUBLIC_PAGE_RESERVED_PREFIXES,
   PUBLIC_PAGE_ROLE_PREFIX,
+  SERVICE_ALIAS_PATTERN,
   VERSION_PATTERN,
   VIEW_ID_PATTERN,
   expectAdmittedOriginList,
+  expectAllowedEgressList,
   expectArray,
   expectBoolean,
+  expectExecutionTarget,
   expectKnownFields,
   expectNonEmptyString,
   expectNonNegativeInt,
@@ -40,7 +45,10 @@ import {
   expectPattern,
   expectPositiveSafeInt,
   expectPublicPagePath,
+  expectRenderMode,
+  expectRequiredServicesList,
   expectSafePluginEntry,
+  expectServiceSideEffect,
   expectUniqueStringList,
   fmt,
   isCanonicalRelativePath,
@@ -72,13 +80,17 @@ import type {
   PluginManifest,
   SelectedPublicDetailExport,
   SelectedPublicPageExport,
+  ServiceSideEffect,
 } from './types.js';
 
 export {
+  MAX_ALLOWED_EGRESS,
   MAX_PUBLIC_PAGES,
+  MAX_REQUIRED_SERVICES,
   PUBLIC_PAGE_RESERVED_PATHS,
   PUBLIC_PAGE_RESERVED_PREFIXES,
   PUBLIC_PAGE_ROLE_PREFIX,
+  SERVICE_ALIAS_PATTERN,
   isValidPublicPagePath,
 };
 
@@ -95,13 +107,18 @@ const PLUGIN_MANIFEST_ROOT_FIELDS: readonly string[] = [
   'version',
   'exports',
   'sharedExternals',
+  'requiredServices',
+  'allowedEgress',
 ];
 const PLUGIN_EXPORT_DECL_FIELDS: readonly string[] = [
   'kind',
   'entry',
   'interfaceVersion',
+  'sideEffect',
   'dependencies',
   'sharedExternals',
+  'requiredServices',
+  'allowedEgress',
 ];
 const APP_DECLARATION_ROOT_FIELDS: readonly string[] = [
   'schemaVersion',
@@ -109,6 +126,10 @@ const APP_DECLARATION_ROOT_FIELDS: readonly string[] = [
   'name',
   'environment',
   'domains',
+  'render',
+  'executionTarget',
+  'allowedEgress',
+  'requiredServices',
   'plugins',
   'views',
   'publicPages',
@@ -208,6 +229,14 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     root.sharedExternals === undefined
       ? undefined
       : parseManifestSharedExternals(root.sharedExternals, 'plugin.json.sharedExternals');
+  const manifestRequiredServices =
+    root.requiredServices === undefined
+      ? undefined
+      : expectRequiredServicesList(root.requiredServices, 'plugin.json.requiredServices');
+  const manifestAllowedEgress =
+    root.allowedEgress === undefined
+      ? undefined
+      : expectAllowedEgressList(root.allowedEgress, 'plugin.json.allowedEgress');
 
   const exportsRaw = expectObject(root.exports, 'plugin.json.exports');
   const names = Object.getOwnPropertyNames(exportsRaw);
@@ -240,6 +269,15 @@ export function parsePluginManifest(input: unknown): PluginManifest {
       }
       interfaceVersion = expectPositiveSafeInt(declRaw.interfaceVersion, `${where}.interfaceVersion`);
     }
+    let sideEffect: ServiceSideEffect | undefined;
+    if (declRaw.sideEffect !== undefined) {
+      if (declRaw.kind !== 'host') {
+        throw new ContractError(
+          `${where}.sideEffect: only allowed when kind is "host", got kind ${fmt(declRaw.kind)}`,
+        );
+      }
+      sideEffect = expectServiceSideEffect(declRaw.sideEffect, `${where}.sideEffect`);
+    }
     const dependencies =
       declRaw.dependencies === undefined
         ? undefined
@@ -256,12 +294,39 @@ export function parsePluginManifest(input: unknown): PluginManifest {
         `${where}.sharedExternals`,
       );
     }
+    let requiredServices: string[] | undefined;
+    if (declRaw.requiredServices !== undefined) {
+      if (declRaw.kind === 'shell' || declRaw.kind === 'public-detail') {
+        throw new ContractError(
+          `${where}.requiredServices: static HTML export kind ${fmt(declRaw.kind)} cannot declare requiredServices`,
+        );
+      }
+      requiredServices = expectRequiredServicesList(
+        declRaw.requiredServices,
+        `${where}.requiredServices`,
+      );
+    }
+    let allowedEgress: string[] | undefined;
+    if (declRaw.allowedEgress !== undefined) {
+      if (declRaw.kind === 'shell' || declRaw.kind === 'public-detail') {
+        throw new ContractError(
+          `${where}.allowedEgress: static HTML export kind ${fmt(declRaw.kind)} cannot declare allowedEgress`,
+        );
+      }
+      allowedEgress = expectAllowedEgressList(
+        declRaw.allowedEgress,
+        `${where}.allowedEgress`,
+      );
+    }
     exports[name] = {
       kind: declRaw.kind,
       entry,
       ...(interfaceVersion !== undefined ? { interfaceVersion } : {}),
+      ...(sideEffect !== undefined ? { sideEffect } : {}),
       ...(dependencies !== undefined ? { dependencies } : {}),
       ...(sharedExternals !== undefined ? { sharedExternals } : {}),
+      ...(requiredServices !== undefined ? { requiredServices } : {}),
+      ...(allowedEgress !== undefined ? { allowedEgress } : {}),
     };
   }
   return {
@@ -270,6 +335,8 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     version,
     exports,
     ...(manifestSharedExternals !== undefined ? { sharedExternals: manifestSharedExternals } : {}),
+    ...(manifestRequiredServices !== undefined ? { requiredServices: manifestRequiredServices } : {}),
+    ...(manifestAllowedEgress !== undefined ? { allowedEgress: manifestAllowedEgress } : {}),
   };
 }
 
@@ -300,6 +367,31 @@ export function parseAppDeclaration(
     root.serviceRefs === undefined
       ? undefined
       : parseServiceRefs(root.serviceRefs, 'app.json.serviceRefs');
+  const render =
+    root.render === undefined ? undefined : expectRenderMode(root.render, 'app.json.render');
+  const executionTarget =
+    root.executionTarget === undefined
+      ? undefined
+      : expectExecutionTarget(root.executionTarget, 'app.json.executionTarget');
+  const allowedEgress =
+    root.allowedEgress === undefined
+      ? undefined
+      : expectAllowedEgressList(root.allowedEgress, 'app.json.allowedEgress');
+  const requiredServices =
+    root.requiredServices === undefined
+      ? undefined
+      : expectRequiredServicesList(root.requiredServices, 'app.json.requiredServices');
+
+  if (requiredServices !== undefined && requiredServices.length > 0) {
+    const boundAliases = new Set((serviceRefs ?? []).map((ref) => ref.alias));
+    for (const alias of requiredServices) {
+      if (!boundAliases.has(alias)) {
+        throw new ContractError(
+          `app.json.requiredServices: required service ${JSON.stringify(alias)} is not bound in app.json.serviceRefs`,
+        );
+      }
+    }
+  }
 
   const pluginsRaw = expectArray(root.plugins, 'app.json.plugins');
   const hasAssembledShell = assembledExports?.some((e) => e.asRole === 'shell') ?? false;
@@ -384,6 +476,10 @@ export function parseAppDeclaration(
     name,
     environment: 'local',
     domains,
+    ...(render !== undefined ? { render } : {}),
+    ...(executionTarget !== undefined ? { executionTarget } : {}),
+    ...(allowedEgress !== undefined ? { allowedEgress } : {}),
+    ...(requiredServices !== undefined ? { requiredServices } : {}),
     plugins,
     ...(views !== undefined ? { views } : {}),
     ...(publicPages !== undefined ? { publicPages } : {}),
@@ -677,6 +773,16 @@ export function parseCompositionLock(
     'composition-lock.app.domains',
     resolveOriginAdmission(options),
   );
+  const appRender =
+    appRaw.render === undefined ? undefined : expectRenderMode(appRaw.render, 'composition-lock.app.render');
+  const appExecutionTarget =
+    appRaw.executionTarget === undefined
+      ? undefined
+      : expectExecutionTarget(appRaw.executionTarget, 'composition-lock.app.executionTarget');
+  const appAllowedEgress =
+    appRaw.allowedEgress === undefined
+      ? undefined
+      : expectAllowedEgressList(appRaw.allowedEgress, 'composition-lock.app.allowedEgress');
 
   const pluginsRaw = expectArray(root.plugins, 'composition-lock.plugins');
   const seenPluginIds = new Set<string>();
@@ -960,7 +1066,14 @@ export function parseCompositionLock(
   return {
     schemaVersion: 1,
     kernel: { name: 'aiapp-core', version: kernelVersion },
-    app: { id: appId, environment: 'local', domains },
+    app: {
+      id: appId,
+      environment: 'local',
+      domains,
+      ...(appRender !== undefined ? { render: appRender } : {}),
+      ...(appExecutionTarget !== undefined ? { executionTarget: appExecutionTarget } : {}),
+      ...(appAllowedEgress !== undefined ? { allowedEgress: appAllowedEgress } : {}),
+    },
     plugins,
     hostInterfaceVersion,
     artifacts,
@@ -1180,12 +1293,15 @@ function parseServiceRefs(input: unknown, where: string): AppServiceRef[] {
     const exportName = expectNonEmptyString(obj.exportName, `${itemWhere}.exportName`);
     const interfaceVersion = expectPositiveSafeInt(obj.interfaceVersion, `${itemWhere}.interfaceVersion`);
     const scopes = obj.scopes === undefined ? undefined : parseServiceRefScopes(obj.scopes, `${itemWhere}.scopes`);
+    const sideEffect =
+      obj.sideEffect === undefined ? undefined : expectServiceSideEffect(obj.sideEffect, `${itemWhere}.sideEffect`);
     return {
       alias,
       providerAppId,
       exportName,
       interfaceVersion,
       ...(scopes !== undefined ? { scopes } : {}),
+      ...(sideEffect !== undefined ? { sideEffect } : {}),
     };
   });
 }

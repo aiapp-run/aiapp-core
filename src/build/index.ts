@@ -721,6 +721,7 @@ export async function buildApp(opts: BuildOptions): Promise<BuildResult> {
   const selection = collectSelection(plugins);
   const assembled = resolveAssembledExports(app, app.assembledExports ?? [], publishedMap);
   enforceSlotConstraints(app, selection, plugins, assembled, app.publicPages);
+  enforceRequiredServices(app, plugins);
   const resolvedPublicPages = await resolvePublicPageTargets(
     app,
     app.publicPages,
@@ -1199,7 +1200,14 @@ export async function buildApp(opts: BuildOptions): Promise<BuildResult> {
   const lock: CompositionLockWithPublicPages = {
     schemaVersion: 1,
     kernel: { name: KERNEL_NAME, version: kernelVersion },
-    app: { id: app.id, environment: app.environment, domains: [...app.domains] },
+    app: {
+      id: app.id,
+      environment: app.environment,
+      domains: [...app.domains],
+      ...(app.render !== undefined ? { render: app.render } : {}),
+      ...(app.executionTarget !== undefined ? { executionTarget: app.executionTarget } : {}),
+      ...(app.allowedEgress !== undefined ? { allowedEgress: [...app.allowedEgress] } : {}),
+    },
     plugins: plugins.map((p) => ({
       id: p.ref.id,
       version: p.ref.version,
@@ -1211,7 +1219,12 @@ export async function buildApp(opts: BuildOptions): Promise<BuildResult> {
     ...(lockPublicPages !== undefined ? { publicPages: lockPublicPages } : {}),
     ...(lockViews !== undefined ? { views: lockViews } : {}),
     ...(app.serviceRefs !== undefined && app.serviceRefs.length > 0
-      ? { serviceRefs: app.serviceRefs.map((s) => ({ ...s })) }
+      ? {
+          serviceRefs: app.serviceRefs.map((s) => ({
+            ...s,
+            ...(s.scopes !== undefined ? { scopes: [...s.scopes] } : {}),
+          })),
+        }
       : {}),
     exportDeps,
     ...(lockedDshKernel !== undefined ? { dshKernel: lockedDshKernel } : {}),
@@ -1983,6 +1996,36 @@ function collectExportDeps(params: {
   }
 
   return deps;
+}
+
+function enforceRequiredServices(app: AppDeclaration, plugins: ResolvedPlugin[]): void {
+  const boundAliases = new Set((app.serviceRefs ?? []).map((ref) => ref.alias));
+  for (const alias of app.requiredServices ?? []) {
+    if (!boundAliases.has(alias)) {
+      throw new ContractError(
+        `app "${app.id}": required service ${JSON.stringify(alias)} declared in app.json.requiredServices is not bound in app.json.serviceRefs`,
+      );
+    }
+  }
+  for (const plugin of plugins) {
+    for (const alias of plugin.manifest.requiredServices ?? []) {
+      if (!boundAliases.has(alias)) {
+        throw new ContractError(
+          `app "${app.id}": plugin "${plugin.ref.id}" (version ${plugin.ref.version}) requires service ${JSON.stringify(alias)}, which is not bound in app.json.serviceRefs`,
+        );
+      }
+    }
+    for (const exportName of plugin.ref.exports) {
+      const decl = plugin.manifest.exports[exportName];
+      for (const alias of decl?.requiredServices ?? []) {
+        if (!boundAliases.has(alias)) {
+          throw new ContractError(
+            `app "${app.id}": plugin "${plugin.ref.id}" (version ${plugin.ref.version}) export "${exportName}" requires service ${JSON.stringify(alias)}, which is not bound in app.json.serviceRefs`,
+          );
+        }
+      }
+    }
+  }
 }
 
 /**
