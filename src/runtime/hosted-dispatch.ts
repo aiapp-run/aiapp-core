@@ -557,8 +557,8 @@ export async function handleHostedServiceDispatchRequest(
         'content-type': swRes.headers.get('content-type') ?? 'application/json',
         'content-length': String(rawBuf.byteLength),
         ...(managedStateful?.status === 'ok' ? { 'x-aiapp-provider-release': managedStateful.releaseId } : {}),
-        ...(swSideEffect !== null ? { 'x-aiapp-side-effect': swSideEffect } : {}),
         ...attributionHeaders,
+        ...(swSideEffect !== null ? { 'x-aiapp-side-effect': swSideEffect } : {}),
       }),
       body: rawBuf,
     };

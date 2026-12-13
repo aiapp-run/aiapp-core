@@ -714,4 +714,25 @@ test('stateful-worker Service Binding dispatch forwards online envelope + narrow
     }),
   });
   expect(revokedOutcome.status).toBe(410);
+
+  // 4. Provider's exact x-aiapp-side-effect header wins over coarse serviceRef.sideEffect
+  managedStatus = 'not-found';
+  const overrideOutcome = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.example/service/gitcell-write',
+    alias: 'gitcell-write',
+    bodyText: JSON.stringify({ operation: 'gitcellDeleteFile' }),
+    verifiedUser: { id: 'usr_alice', scopes: ['gitcell:write'] },
+    catalog,
+    artifacts,
+    loader: null,
+    resolveStatefulWorker: () => ({
+      sessionSecret: gitcellSecret,
+      async fetch() {
+        return Response.json({ ok: true }, { status: 200, headers: { 'x-aiapp-side-effect': 'destructive' } });
+      },
+    }),
+  });
+  expect(overrideOutcome.status).toBe(200);
+  expect(overrideOutcome.headers['x-aiapp-side-effect']).toBe('destructive');
 });
