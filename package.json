@@ -102,6 +102,8 @@
   },
   "scripts": {
     "build": "node scripts/build-package.mjs",
+    "worker:dev": "vite dev",
+    "worker:build": "vite build",
     "test:exports": "node --test tests/package-exports/package-exports.test.mjs",
     "build:hello": "tsx scripts/build.ts examples/hello/app.json .local/hello --plugin hello-plugin=examples/hello/plugin",
     "build:hello:views": "tsx scripts/build.ts examples/hello/views.app.json .local/hello --plugin hello-plugin=examples/hello/plugin --plugin hello-view-host=examples/hello/plugins/view-host --plugin hello-view-alpha=examples/hello/plugins/view-alpha --plugin hello-view-beta=examples/hello/plugins/view-beta --plugin hello-view-broken=examples/hello/plugins/view-broken",
@@ -128,11 +130,14 @@
     "test:live:official": "playwright test -c tests/official-web-live-r10/playwright.live.config.ts"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.65.0",
     "@playwright/test": "^1.57.0",
     "@types/node": "^25.0.0",
     "esbuild": "^0.28.2",
     "miniflare": "^4.20260730.0",
     "tsx": "^4.20.0",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "vite": "^8.3.5",
+    "wrangler": "^4.153.0"
   }
 }

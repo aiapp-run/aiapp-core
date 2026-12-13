@@ -1,0 +1,44 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aiapp-core",
+  "main": "src/runtime/hosted-worker-cf.ts",
+  "compatibility_date": "2026-07-12",
+  "compatibility_flags": ["nodejs_compat", "experimental"],
+  "d1_databases": [
+    {
+      "binding": "CATALOG_DB",
+      "database_name": "aiapp-core-catalog-local",
+      "database_id": "00000000-0000-0000-0000-000000000001"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "ARTIFACTS_BUCKET",
+      "bucket_name": "aiapp-core-artifacts-local"
+    }
+  ],
+  "worker_loaders": [
+    {
+      "binding": "LOADER"
+    }
+  ],
+  "vars": {
+    "HOSTED_ORIGIN_SCHEME": "https"
+  },
+  "env": {
+    "staging": {
+      "name": "aiapp-core-staging",
+      "workers_dev": false,
+      "vars": {
+        "HOSTED_ORIGIN_SCHEME": "https"
+      }
+    },
+    "production": {
+      "name": "aiapp-core-prod",
+      "workers_dev": false,
+      "vars": {
+        "HOSTED_ORIGIN_SCHEME": "https"
+      }
+    }
+  }
+}
