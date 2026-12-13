@@ -2,12 +2,21 @@ import { parseSafeJson } from '../contracts/safe-json.js';
 
 export interface WebSessionUser {
   readonly id: string;
+  readonly tenantId?: string;
   readonly scopes: readonly string[];
   readonly origin?: string;
   readonly exp?: number;
 }
 
 const MAX_ORIGIN_LENGTH = 256;
+const MAX_TENANT_ID_LENGTH = 128;
+const CONTROL_CHAR_RE = /[\x00-\x1F\x7F]/;
+
+function canonicalTenantId(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_TENANT_ID_LENGTH) return null;
+  if (CONTROL_CHAR_RE.test(raw)) return null;
+  return raw;
+}
 
 export function canonicalHttpOrigin(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_ORIGIN_LENGTH) return null;
@@ -90,10 +99,17 @@ export async function mintWebSessionToken(user: WebSessionUser, secret: string):
   if (typeof secret !== 'string' || secret.length === 0) {
     throw new Error('aiapp-core: session secret must be a non-empty string');
   }
-  const payload: { id: string; scopes: string[]; origin?: string; exp?: number } = {
+  const payload: { id: string; tenantId?: string; scopes: string[]; origin?: string; exp?: number } = {
     id: user.id,
     scopes: [...user.scopes],
   };
+  if (user.tenantId !== undefined) {
+    const normalizedTenantId = canonicalTenantId(user.tenantId);
+    if (normalizedTenantId === null) {
+      throw new Error('aiapp-core: WebSessionUser.tenantId must be a non-empty string without control chars');
+    }
+    payload.tenantId = normalizedTenantId;
+  }
   if (user.origin !== undefined) {
     const normalizedOrigin = canonicalHttpOrigin(user.origin);
     if (normalizedOrigin === null) {
@@ -145,10 +161,17 @@ export async function verifyWebSessionToken(
   if (!isPlainRecord(parsed)) return null;
 
   const id = parsed['id'];
+  const rawTenantId = parsed['tenantId'];
   const scopes = parsed['scopes'];
   const rawOrigin = parsed['origin'];
   const exp = parsed['exp'];
   if (typeof id !== 'string' || id.length === 0) return null;
+  let tenantId: string | undefined;
+  if (rawTenantId !== undefined) {
+    const normalizedTenantId = canonicalTenantId(rawTenantId);
+    if (normalizedTenantId === null) return null;
+    tenantId = normalizedTenantId;
+  }
   if (!Array.isArray(scopes) || !scopes.every((s): s is string => typeof s === 'string')) return null;
   let origin: string | undefined;
   if (rawOrigin !== undefined) {
@@ -164,6 +187,7 @@ export async function verifyWebSessionToken(
 
   return {
     id,
+    ...(tenantId !== undefined ? { tenantId } : {}),
     scopes: [...scopes],
     ...(origin !== undefined ? { origin } : {}),
     ...(exp !== undefined ? { exp } : {}),

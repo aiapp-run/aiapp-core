@@ -42,6 +42,7 @@ export interface HostedServiceRef {
   readonly providerAppId: string;
   readonly exportName: string;
   readonly interfaceVersion: number;
+  readonly scopes?: readonly string[];
 }
 
 export interface HostedManagedServiceQuery {

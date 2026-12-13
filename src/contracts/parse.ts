@@ -1143,6 +1143,21 @@ function parseAssembledExports(input: unknown, where: string): AppAssembledExpor
   });
 }
 
+const SERVICE_SCOPE_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,127}$/i;
+
+function parseServiceRefScopes(input: unknown, where: string): string[] {
+  const arr = expectArray(input, where);
+  const seen = new Set<string>();
+  return arr.map((item, idx) => {
+    const scope = expectPattern(item, `${where}[${idx}]`, SERVICE_SCOPE_PATTERN, 'a valid service scope');
+    if (seen.has(scope)) {
+      throw new ContractError(`${where}[${idx}]: duplicate scope ${JSON.stringify(scope)}`);
+    }
+    seen.add(scope);
+    return scope;
+  });
+}
+
 function parseServiceRefs(input: unknown, where: string): AppServiceRef[] {
   const arr = expectArray(input, where);
   const seenAliases = new Set<string>();
@@ -1164,7 +1179,14 @@ function parseServiceRefs(input: unknown, where: string): AppServiceRef[] {
     );
     const exportName = expectNonEmptyString(obj.exportName, `${itemWhere}.exportName`);
     const interfaceVersion = expectPositiveSafeInt(obj.interfaceVersion, `${itemWhere}.interfaceVersion`);
-    return { alias, providerAppId, exportName, interfaceVersion };
+    const scopes = obj.scopes === undefined ? undefined : parseServiceRefScopes(obj.scopes, `${itemWhere}.scopes`);
+    return {
+      alias,
+      providerAppId,
+      exportName,
+      interfaceVersion,
+      ...(scopes !== undefined ? { scopes } : {}),
+    };
   });
 }
 

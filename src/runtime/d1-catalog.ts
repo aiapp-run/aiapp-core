@@ -110,6 +110,7 @@ function mapServiceRefs(lock: ReturnType<typeof parseLockContractJson>): readonl
     providerAppId: ref.providerAppId,
     exportName: ref.exportName,
     interfaceVersion: ref.interfaceVersion,
+    ...(ref.scopes !== undefined ? { scopes: [...ref.scopes] } : {}),
   }));
 }
 

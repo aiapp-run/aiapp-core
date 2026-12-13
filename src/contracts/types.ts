@@ -198,6 +198,7 @@ export interface AppServiceRef {
   providerAppId: string;
   exportName: string;
   interfaceVersion: number;
+  scopes?: readonly string[];
 }
 
 /**

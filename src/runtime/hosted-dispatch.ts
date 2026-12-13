@@ -68,25 +68,32 @@ function emptyResponse(status: number): HostedResponse {
   return { status, headers: baseHeaders({ 'content-length': '0' }), body: null };
 }
 
-function constantTextResponse(status: number, text: string): HostedResponse {
+function constantTextResponse(status: number, text: string, extra: Record<string, string> = {}): HostedResponse {
   const body = textBody(text);
   return {
     status,
     headers: baseHeaders({
       'content-type': 'text/plain; charset=utf-8',
       'content-length': String(body.byteLength),
+      ...extra,
     }),
     body,
   };
 }
 
-function refusalResponse(code: string, detail: string, status: number): HostedResponse {
+function refusalResponse(
+  code: string,
+  detail: string,
+  status: number,
+  extra: Record<string, string> = {},
+): HostedResponse {
   const body = textBody(JSON.stringify({ outcome: 'refuse', code, detail }));
   return {
     status,
     headers: baseHeaders({
       'content-type': 'application/json',
       'content-length': String(body.byteLength),
+      ...extra,
     }),
     body,
   };
@@ -286,12 +293,15 @@ export async function handleHostedDispatchRequest(
 const SERVICE_ALIAS_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const DEFAULT_SERVICE_TIMEOUT_MS = 30_000;
 const DEFAULT_SERVICE_MAX_RESPONSE_BYTES = 1024 * 1024;
+const DEFAULT_MAX_CALL_DEPTH = 4;
 
 export interface HostedTrustedCallerContext {
   readonly userId: string;
+  readonly tenantId?: string;
   readonly callerAppId: string;
   readonly callerReleaseId: string;
   readonly callId: string;
+  readonly grantedScopes: readonly string[];
 }
 
 export interface HostedServiceDispatchRequestInput {
@@ -299,9 +309,15 @@ export interface HostedServiceDispatchRequestInput {
   readonly url: string;
   readonly alias: string;
   readonly bodyText: string | null;
-  readonly verifiedUser: { readonly id: string } | null;
+  readonly verifiedUser: {
+    readonly id: string;
+    readonly scopes?: readonly string[];
+    readonly tenantId?: string;
+  } | null;
   readonly claimedUser?: string | null;
   readonly claimedUserId?: string | null;
+  readonly callDepth?: number;
+  readonly maxCallDepth?: number;
   readonly catalog: HostedCatalogFace;
   readonly artifacts: HostedArtifactFace;
   readonly loader: HostedLoaderBinding | null;
@@ -352,18 +368,56 @@ export async function handleHostedServiceDispatchRequest(
     return refusalResponse('service_ref_not_found', `service alias ${input.alias} is not declared`, 404);
   }
 
+  const callId = crypto.randomUUID();
+  const attributionHeaders: Record<string, string> = {
+    'x-aiapp-call-id': callId,
+    'x-aiapp-provider-app': serviceRef.providerAppId,
+  };
+
+  const callDepth = input.callDepth ?? 0;
+  const maxCallDepth = input.maxCallDepth ?? DEFAULT_MAX_CALL_DEPTH;
+  if (!Number.isSafeInteger(callDepth) || callDepth < 0) {
+    return refusalResponse('invalid_call_depth', 'call depth must be a non-negative integer', 400, attributionHeaders);
+  }
+  if (!Number.isSafeInteger(maxCallDepth) || maxCallDepth <= 0 || callDepth >= maxCallDepth) {
+    return refusalResponse(
+      'call_depth_exceeded',
+      `service call depth ${String(callDepth)} reaches maxCallDepth ${String(maxCallDepth)}`,
+      429,
+      attributionHeaders,
+    );
+  }
+
   if (input.verifiedUser === null || input.verifiedUser.id.length === 0) {
-    return refusalResponse('unauthorized', 'authenticated user session is required', 401);
+    return refusalResponse('unauthorized', 'authenticated user session is required', 401, attributionHeaders);
   }
   if (
     (input.claimedUser !== undefined && input.claimedUser !== null && input.claimedUser !== input.verifiedUser.id) ||
     (input.claimedUserId !== undefined && input.claimedUserId !== null && input.claimedUserId !== input.verifiedUser.id)
   ) {
-    return refusalResponse('forbidden', 'claimed user does not match verified session user', 403);
+    return refusalResponse('forbidden', 'claimed user does not match verified session user', 403, attributionHeaders);
   }
 
+  const requiredScopes = serviceRef.scopes ?? [];
+  const callerScopes = new Set(input.verifiedUser.scopes ?? []);
+  const missingScopes = requiredScopes.filter((scope) => !callerScopes.has(scope));
+  if (missingScopes.length > 0) {
+    return refusalResponse(
+      'insufficient_scope',
+      `session lacks required scopes: ${missingScopes.join(', ')}`,
+      403,
+      attributionHeaders,
+    );
+  }
+  const grantedScopes = [...new Set(requiredScopes)].sort();
+
   if (typeof input.catalog.resolveManagedService !== 'function') {
-    return refusalResponse('service_resolution_unavailable', 'managed service catalog is unavailable', 503);
+    return refusalResponse(
+      'service_resolution_unavailable',
+      'managed service catalog is unavailable',
+      503,
+      attributionHeaders,
+    );
   }
 
   let managed: HostedManagedServiceResolution;
@@ -375,13 +429,18 @@ export async function handleHostedServiceDispatchRequest(
       interfaceVersion: serviceRef.interfaceVersion,
     });
   } catch {
-    return constantTextResponse(503, 'aiapp-core: service dispatch unavailable\n');
+    return constantTextResponse(503, 'aiapp-core: service dispatch unavailable\n', attributionHeaders);
   }
   if (managed.status === 'revoked') {
-    return constantTextResponse(410, 'aiapp-core: service revoked\n');
+    return constantTextResponse(410, 'aiapp-core: service revoked\n', attributionHeaders);
   }
   if (managed.status === 'not-found') {
-    return refusalResponse('service_not_found', `provider ${serviceRef.providerAppId} service not found`, 404);
+    return refusalResponse(
+      'service_not_found',
+      `provider ${serviceRef.providerAppId} service not found`,
+      404,
+      attributionHeaders,
+    );
   }
   if (managed.devOnly) {
     const devGate = evaluateDevOnlyDispatchGate({
@@ -389,7 +448,7 @@ export async function handleHostedServiceDispatchRequest(
       runtimeMode: 'dev-only',
     });
     if (devGate.gate === 'refuse') {
-      return refusalResponse(devGate.code, devGate.detail, devGate.httpStatus);
+      return refusalResponse(devGate.code, devGate.detail, devGate.httpStatus, attributionHeaders);
     }
   }
 
@@ -397,19 +456,19 @@ export async function handleHostedServiceDispatchRequest(
   try {
     document = parseSafeJson(input.bodyText ?? '{}');
   } catch {
-    return constantTextResponse(400, 'aiapp-core: service dispatch request rejected\n');
+    return constantTextResponse(400, 'aiapp-core: service dispatch request rejected\n', attributionHeaders);
   }
 
   const bytes = await input.artifacts.loadArtifact(managed.hostModuleDigest);
   if (bytes === null || !(await verifyArtifactSha256(bytes, managed.hostModuleDigest))) {
-    return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n');
+    return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n', attributionHeaders);
   }
 
   let moduleText: string;
   try {
     moduleText = UTF8_DECODER.decode(bytes);
   } catch {
-    return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n');
+    return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n', attributionHeaders);
   }
 
   const capabilityBridge =
@@ -441,12 +500,13 @@ export async function handleHostedServiceDispatchRequest(
     globalOutbound: null,
   };
 
-  const callId = crypto.randomUUID();
   const context: HostedTrustedCallerContext = {
     userId: input.verifiedUser.id,
+    ...(input.verifiedUser.tenantId !== undefined ? { tenantId: input.verifiedUser.tenantId } : {}),
     callerAppId: resolution.appId,
     callerReleaseId: resolution.releaseId,
     callId,
+    grantedScopes,
   };
   const envelope = {
     input: document,
@@ -482,14 +542,14 @@ export async function handleHostedServiceDispatchRequest(
       }),
     ]);
   } catch {
-    return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n');
+    return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
   } finally {
     if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
   }
 
   const rawBuf = new Uint8Array(await isolateRes.arrayBuffer());
   if (rawBuf.byteLength > maxBytes) {
-    return constantTextResponse(502, 'aiapp-core: service response too large\n');
+    return constantTextResponse(502, 'aiapp-core: service response too large\n', attributionHeaders);
   }
   return {
     status: isolateRes.status,
@@ -497,7 +557,7 @@ export async function handleHostedServiceDispatchRequest(
       'content-type': isolateRes.headers.get('content-type') ?? 'application/json',
       'content-length': String(rawBuf.byteLength),
       'x-aiapp-provider-release': managed.releaseId,
-      'x-aiapp-call-id': callId,
+      ...attributionHeaders,
     }),
     body: rawBuf,
   };

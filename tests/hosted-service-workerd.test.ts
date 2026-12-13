@@ -148,7 +148,13 @@ async function seedRelease(
     appId: string;
     origin: string;
     hostModuleJs?: string;
-    serviceRefs?: Array<{ alias: string; providerAppId: string; exportName: string; interfaceVersion: number }>;
+    serviceRefs?: Array<{
+      alias: string;
+      providerAppId: string;
+      exportName: string;
+      interfaceVersion: number;
+      scopes?: readonly string[];
+    }>;
     devOnly?: boolean;
   },
 ): Promise<string> {
@@ -249,6 +255,13 @@ test('default hostedWorker executes POST /service/<alias> in real workerd env.LO
         { alias: 'comfyui', providerAppId: 'provider-comfyui', exportName: 'l3', interfaceVersion: 1 },
         { alias: 'other', providerAppId: 'provider-other', exportName: 'l3', interfaceVersion: 1 },
         { alias: 'devtool', providerAppId: 'provider-devonly', exportName: 'dev', interfaceVersion: 1 },
+        {
+          alias: 'scoped',
+          providerAppId: 'provider-comfyui',
+          exportName: 'l3',
+          interfaceVersion: 1,
+          scopes: ['workflow:run', 'artifact:read'],
+        },
       ],
     });
     const providerReleaseId = await seedRelease(db, bucket, {
@@ -316,6 +329,92 @@ test('default hostedWorker executes POST /service/<alias> in real workerd env.LO
     expect(okJson.context.userId).toBe('user-workerd-1');
     expect(okJson.context.callerAppId).toBe('caller-app');
     expect(okJson.context.callerReleaseId).toBe(callerReleaseId);
+    expect((okJson.context as { grantedScopes?: string[] }).grantedScopes).toEqual([]);
+    expect(okRes.headers.get('x-aiapp-call-id')).toBe(okJson.context.callId);
+    expect(okRes.headers.get('x-aiapp-provider-app')).toBe('provider-comfyui');
+
+    // 1a. Scoped serviceRef + tenantId + excess session scope stripped to intersection
+    const scopedToken = await mintWebSessionToken(
+      {
+        id: 'user-workerd-1',
+        tenantId: 'org-acme',
+        scopes: ['artifact:read', 'workflow:run', 'admin:secret'],
+        exp: Math.floor(Date.now() / 1000) + 120,
+      },
+      SESSION_SECRET,
+    );
+    const scopedRes = await sendWorkerdRequest(mf, 'caller.aiapp.run', '/service/scoped', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-aiapp-session': scopedToken,
+      },
+      body: JSON.stringify({ op: 'read-state' }),
+    });
+    expect(scopedRes.status).toBe(200);
+    expect(scopedRes.headers.get('x-aiapp-provider-app')).toBe('provider-comfyui');
+    expect(scopedRes.headers.get('x-aiapp-call-id')).toBeTruthy();
+    const scopedJson = (await scopedRes.json()) as {
+      context: {
+        userId: string;
+        tenantId?: string;
+        grantedScopes: string[];
+        callId: string;
+      };
+    };
+    expect(scopedJson.context.tenantId).toBe('org-acme');
+    expect(scopedJson.context.grantedScopes).toEqual(['artifact:read', 'workflow:run']);
+    expect(scopedRes.headers.get('x-aiapp-call-id')).toBe(scopedJson.context.callId);
+
+    // 1a-2. Missing required scope -> fail-closed 403 with attribution headers
+    const insufficientToken = await mintWebSessionToken(
+      {
+        id: 'user-workerd-1',
+        scopes: ['artifact:read'],
+        exp: Math.floor(Date.now() / 1000) + 120,
+      },
+      SESSION_SECRET,
+    );
+    const insufficientRes = await sendWorkerdRequest(mf, 'caller.aiapp.run', '/service/scoped', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-aiapp-session': insufficientToken,
+      },
+      body: JSON.stringify({ op: 'read-state' }),
+    });
+    expect(insufficientRes.status).toBe(403);
+    expect(insufficientRes.headers.get('x-aiapp-call-id')).toBeTruthy();
+    expect(insufficientRes.headers.get('x-aiapp-provider-app')).toBe('provider-comfyui');
+    expect((await insufficientRes.json() as { code: string }).code).toBe('insufficient_scope');
+
+    // 1a-3. Call depth limit -> 429 at depth 4, 400 on negative/non-numeric depth
+    const depthLimitRes = await sendWorkerdRequest(mf, 'caller.aiapp.run', '/service/scoped', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-aiapp-session': scopedToken,
+        'x-aiapp-call-depth': '4',
+      },
+      body: '{}',
+    });
+    expect(depthLimitRes.status).toBe(429);
+    expect(depthLimitRes.headers.get('x-aiapp-call-id')).toBeTruthy();
+    expect(depthLimitRes.headers.get('x-aiapp-provider-app')).toBe('provider-comfyui');
+    expect((await depthLimitRes.json() as { code: string }).code).toBe('call_depth_exceeded');
+
+    for (const badDepth of ['-1', 'abc']) {
+      const badDepthRes = await sendWorkerdRequest(mf, 'caller.aiapp.run', '/service/scoped', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-aiapp-session': scopedToken,
+          'x-aiapp-call-depth': badDepth,
+        },
+        body: '{}',
+      });
+      expect(badDepthRes.status).toBe(400);
+    }
 
     // 1b. Second provider cannot read provider-comfyui's app_scoped_kv key
     const otherRes = await sendWorkerdRequest(mf, 'caller.aiapp.run', '/service/other', {

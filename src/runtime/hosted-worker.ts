@@ -26,8 +26,18 @@ export interface HostedWorkerHandlerOptions {
   readonly verifySession?: (
     request: Request,
   ) =>
-    | Promise<{ readonly id: string; readonly origin?: string } | null>
-    | { readonly id: string; readonly origin?: string }
+    | Promise<{
+        readonly id: string;
+        readonly origin?: string;
+        readonly scopes?: readonly string[];
+        readonly tenantId?: string;
+      } | null>
+    | {
+        readonly id: string;
+        readonly origin?: string;
+        readonly scopes?: readonly string[];
+        readonly tenantId?: string;
+      }
     | null;
   readonly resolveCapabilityBinding?: (appId: string, bindings: HostedWorkerBindings) => unknown;
 }
@@ -257,7 +267,19 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
       const serviceMatch = SERVICE_PATH_RE.exec(pathname);
       if (serviceMatch !== null) {
         const alias = serviceMatch[1] ?? '';
-        let verifiedUser: { readonly id: string; readonly origin?: string } | null = null;
+        let callDepth = 0;
+        const rawCallDepth = request.headers.get('x-aiapp-call-depth');
+        if (rawCallDepth !== null) {
+          const trimmedDepth = rawCallDepth.trim();
+          callDepth = /^\d{1,3}$/.test(trimmedDepth) ? Number(trimmedDepth) : -1;
+        }
+
+        let verifiedUser: {
+          readonly id: string;
+          readonly origin?: string;
+          readonly scopes?: readonly string[];
+          readonly tenantId?: string;
+        } | null = null;
         if (options.verifySession !== undefined) {
           verifiedUser = await options.verifySession(request);
         } else if (bindings.sessionSecret !== undefined && bindings.sessionSecret.length > 0) {
@@ -267,6 +289,8 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
             if (verified !== null) {
               verifiedUser = {
                 id: verified.id,
+                scopes: verified.scopes,
+                ...(verified.tenantId !== undefined ? { tenantId: verified.tenantId } : {}),
                 ...(verified.origin !== undefined ? { origin: verified.origin } : {}),
               };
             }
@@ -300,6 +324,7 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           verifiedUser,
           claimedUser: request.headers.get('x-aiapp-user'),
           claimedUserId: request.headers.get('x-aiapp-user-id'),
+          callDepth,
           catalog: new D1HostedCatalogFace(bindings.catalog),
           artifacts: createR2ArtifactFace(bindings.artifacts),
           loader: bindings.loader,
