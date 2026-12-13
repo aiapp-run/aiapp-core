@@ -16,3 +16,9 @@ CREATE TABLE IF NOT EXISTS app_scoped_kv(
   updated_at TEXT NOT NULL,
   PRIMARY KEY(app_id, key)
 );
+
+CREATE TABLE IF NOT EXISTS release_runtime_metadata(
+  release_id TEXT PRIMARY KEY,
+  dev_only INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);

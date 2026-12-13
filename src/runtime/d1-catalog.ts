@@ -85,7 +85,23 @@ const ACTIVE_RELEASE_SQL = `SELECT active_release_id AS activeReleaseId
          FROM app_environments
          WHERE app_id = ? AND environment = ?`;
 
+const RELEASE_DEV_ONLY_SQL = `SELECT dev_only AS devOnly
+         FROM release_runtime_metadata
+         WHERE release_id = ?`;
+
 const SHA256_DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
+
+async function readReleaseDevOnly(db: D1DatabaseLike, releaseId: string): Promise<boolean> {
+  try {
+    const row = await db.prepare(RELEASE_DEV_ONLY_SQL).bind(releaseId).first();
+    if (row === null) return false;
+    return readInt(row, 'devOnly') !== 0;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('no such table')) return false;
+    throw err;
+  }
+}
 
 function mapServiceRefs(lock: ReturnType<typeof parseLockContractJson>): readonly HostedServiceRef[] | undefined {
   if (!Array.isArray(lock.serviceRefs) || lock.serviceRefs.length === 0) return undefined;
@@ -160,6 +176,7 @@ export class D1HostedCatalogFace implements HostedCatalogFace {
         mediaType: artifact.mediaType,
       }));
       const serviceRefs = mapServiceRefs(lock);
+      const devOnly = await readReleaseDevOnly(this.db, releaseId);
       return {
         status: 'ok',
         appId,
@@ -170,6 +187,7 @@ export class D1HostedCatalogFace implements HostedCatalogFace {
         hostDepsRevoked,
         artifacts,
         ...(serviceRefs === undefined ? {} : { serviceRefs }),
+        ...(devOnly ? { devOnly: true } : {}),
       };
     } catch (err) {
       if (err instanceof CatalogUnavailableError) {
@@ -242,6 +260,7 @@ export class D1HostedCatalogFace implements HostedCatalogFace {
         return { status: 'not-found' };
       }
 
+      const devOnly = await readReleaseDevOnly(this.db, releaseId);
       return {
         status: 'ok',
         providerAppId: query.providerAppId,
@@ -250,7 +269,7 @@ export class D1HostedCatalogFace implements HostedCatalogFace {
         exportName: query.exportName,
         interfaceVersion: query.interfaceVersion,
         hostModuleDigest: hostDigest,
-        devOnly: false,
+        devOnly,
       };
     } catch (err) {
       if (err instanceof CatalogUnavailableError) {

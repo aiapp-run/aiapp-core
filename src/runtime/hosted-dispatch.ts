@@ -1,6 +1,7 @@
 import { ContractError } from '../contracts/errors.js';
 import { canonicalJson, sha256Hex } from '../contracts/hash.js';
 import { parseSafeJson } from '../contracts/safe-json.js';
+import { createAppScopedCapabilityBridge, type AppScopedKvStore } from './app-capability-bridge.js';
 import { evaluateDevOnlyDispatchGate } from './dev-profile-gate.js';
 import {
   createPluginIsolateDispatcher,
@@ -297,6 +298,7 @@ export interface HostedServiceDispatchRequestInput {
   readonly catalog: HostedCatalogFace;
   readonly artifacts: HostedArtifactFace;
   readonly loader: HostedLoaderBinding | null;
+  readonly capabilityBridgeStore?: AppScopedKvStore;
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
 }
@@ -402,12 +404,20 @@ export async function handleHostedServiceDispatchRequest(
     return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n');
   }
 
+  const capabilityBridge =
+    input.capabilityBridgeStore === undefined
+      ? undefined
+      : createAppScopedCapabilityBridge({
+          appId: managed.providerAppId,
+          store: input.capabilityBridgeStore,
+        });
+
   const workerConfig: HostedLoaderWorkerConfig = {
     compatibilityDate: ISOLATE_COMPATIBILITY_DATE,
     compatibilityFlags: ISOLATE_COMPATIBILITY_FLAGS,
     mainModule: ISOLATE_MAIN_MODULE,
     modules: { [ISOLATE_MAIN_MODULE]: { js: moduleText } },
-    env: {},
+    env: capabilityBridge === undefined ? {} : { APP_ID: capabilityBridge.appId },
     limits: { cpuMs: 50, subRequests: 16 },
     globalOutbound: null,
   };

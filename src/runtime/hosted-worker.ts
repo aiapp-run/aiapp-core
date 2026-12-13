@@ -1,4 +1,5 @@
 import { parseSafeJson } from '../contracts/safe-json.js';
+import { D1AppScopedKvStore } from './app-capability-bridge.js';
 import { D1HostedCatalogFace, type D1DatabaseLike } from './d1-catalog.js';
 import { parseFrameEmbeddingPolicy, type FrameEmbeddingPolicy } from './frame-policy.js';
 import {
@@ -9,11 +10,13 @@ import {
 import { handleHostedRequest, type HostedResponse } from './hosted-entry.js';
 import { BASELINE_SECURITY_HEADERS } from './security-headers.js';
 import { createR2ArtifactFace, type R2BucketLike } from './r2-artifacts.js';
+import { verifyWebSessionToken } from './web-session-token.js';
 
 export interface HostedWorkerEnv {
   readonly CATALOG_DB: D1DatabaseLike;
   readonly ARTIFACTS_BUCKET: R2BucketLike;
   readonly LOADER?: HostedLoaderBinding;
+  readonly AIAPP_SESSION_SECRET?: string;
   readonly HOSTED_ORIGIN_SCHEME?: 'https' | 'http';
   readonly HOSTED_FRAME_POLICY_JSON?: string;
 }
@@ -33,6 +36,7 @@ type HostedWorkerBindings = {
   readonly catalog: D1DatabaseLike;
   readonly artifacts: R2BucketLike;
   readonly loader: HostedLoaderBinding | null;
+  readonly sessionSecret: string | undefined;
   readonly scheme: HostedOriginScheme;
   readonly framePolicyJson: string | undefined;
 };
@@ -82,10 +86,14 @@ function parseBindings(value: unknown): HostedWorkerBindings | null {
   const framePolicyJsonInput = value['HOSTED_FRAME_POLICY_JSON'];
   if (framePolicyJsonInput !== undefined && typeof framePolicyJsonInput !== 'string') return null;
 
+  const sessionSecretInput = value['AIAPP_SESSION_SECRET'];
+  if (sessionSecretInput !== undefined && typeof sessionSecretInput !== 'string') return null;
+
   return {
     catalog,
     artifacts,
     loader: loaderInput === undefined ? null : loaderInput,
+    sessionSecret: sessionSecretInput,
     scheme,
     framePolicyJson: framePolicyJsonInput,
   };
@@ -263,7 +271,18 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
             return errorSecurityResponse(400, 'aiapp-core: dispatch request rejected\n');
           }
         }
-        const verifiedUser = options.verifySession ? await options.verifySession(request) : null;
+        let verifiedUser: { readonly id: string } | null = null;
+        if (options.verifySession !== undefined) {
+          verifiedUser = await options.verifySession(request);
+        } else if (bindings.sessionSecret !== undefined && bindings.sessionSecret.length > 0) {
+          const token = request.headers.get('x-aiapp-session');
+          if (token !== null) {
+            const verified = await verifyWebSessionToken(token, bindings.sessionSecret);
+            if (verified !== null) {
+              verifiedUser = { id: verified.id };
+            }
+          }
+        }
         const outcome = await handleHostedServiceDispatchRequest({
           method: request.method,
           url,
@@ -275,6 +294,7 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           catalog: new D1HostedCatalogFace(bindings.catalog),
           artifacts: createR2ArtifactFace(bindings.artifacts),
           loader: bindings.loader,
+          capabilityBridgeStore: new D1AppScopedKvStore(bindings.catalog),
         });
         return toResponse(outcome);
       }

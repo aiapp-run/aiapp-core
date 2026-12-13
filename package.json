@@ -44,6 +44,10 @@
       "types": "./dist/runtime/app-capability-bridge.d.ts",
       "import": "./dist/runtime/app-capability-bridge.js"
     },
+    "./runtime/web-session-token": {
+      "types": "./dist/runtime/web-session-token.d.ts",
+      "import": "./dist/runtime/web-session-token.js"
+    },
     "./runtime/r2-artifacts": {
       "types": "./dist/runtime/r2-artifacts.d.ts",
       "import": "./dist/runtime/r2-artifacts.js"
