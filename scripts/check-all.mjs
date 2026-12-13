@@ -55,6 +55,7 @@ const CORE_PLAYWRIGHT_SUITES = [
 const ADDITIONAL_NODE_TEST_SUITES = [
   'scripts/staging-release-readiness.test.mjs',
   'scripts/staging-smoke-check.test.mjs',
+  'tests/architecture-ratchet.node.test.mjs',
   'tests/contracts-build-wave2.node.test.ts',
   'tests/control-entry-admin.node.test.ts',
   'tests/kernel-admin-digest-boundary.node.test.ts',

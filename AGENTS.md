@@ -1,3 +1,6 @@
+> **架构宪法（最高约束）**：动手改代码或拆任务前，必读 `../aiapp-specs/aiapp-core/ARCHITECTURE-CONSTITUTION.md`。
+> 任何实现不得违反其中的插件交付、DSH 双向兼容、共享后端边界与测试卫生棘轮。
+
 # Engineering Principles & Standards
 
 > Curated from [`cursor/plugins/pstack`](https://github.com/cursor/plugins/tree/main/pstack) @ `2c2c4f1991c216e7e861971c072ce52c1fb5a8e0` (MIT License; see `.agents/skills/LICENSE-pstack.txt`).
