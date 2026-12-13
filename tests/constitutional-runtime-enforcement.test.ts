@@ -737,7 +737,7 @@ test('stateful-worker Service Binding dispatch forwards online envelope + narrow
   expect(overrideOutcome.headers['x-aiapp-side-effect']).toBe('destructive');
 });
 
-test('default hostedWorker resolves STATEFUL_WORKER_* Service Bindings from env and fails closed 503 when unbound', async () => {
+test('default hostedWorker resolves STATEFUL_WORKER_* Service Bindings from env and fails closed 404 when unbound', async () => {
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(join(process.cwd(), 'db', 'd1', 'migrations', '0001_hosted_catalog.sql'), 'utf8'));
   db.exec(readFileSync(join(process.cwd(), 'db', 'd1', 'migrations', '0002_managed_services_and_appdata.sql'), 'utf8'));
@@ -826,7 +826,7 @@ test('default hostedWorker resolves STATEFUL_WORKER_* Service Bindings from env 
     );
     expect(fail404.status).toBe(404);
 
-    const fail503UnboundProvider = await hostedWorker.fetch(
+    const fail404UnboundProvider = await hostedWorker.fetch(
       new Request('https://caller.example/service/svc', {
         method: 'POST',
         headers: { host: 'caller.example', 'x-aiapp-session': sessionToken },
@@ -841,9 +841,9 @@ test('default hostedWorker resolves STATEFUL_WORKER_* Service Bindings from env 
             throw new Error('must not call unrelated stateful worker');
           },
         },
-      } as never,
+      },
     );
-    expect(fail503UnboundProvider.status).toBe(404);
+    expect(fail404UnboundProvider.status).toBe(404);
 
     const ok200 = await hostedWorker.fetch(
       new Request('https://caller.example/service/svc', {
@@ -864,10 +864,37 @@ test('default hostedWorker resolves STATEFUL_WORKER_* Service Bindings from env 
             return Response.json({ ok: true }, { status: 200, headers: { 'x-aiapp-side-effect': 'read' } });
           },
         },
-      } as never,
+      },
     );
     expect(ok200.status).toBe(200);
     expect(ok200.headers.get('x-aiapp-side-effect')).toBe('read');
+
+    const providerSecret = 'provider-specific-secret-0123456789';
+    const overrideSecret200 = await hostedWorker.fetch(
+      new Request('https://caller.example/service/svc', {
+        method: 'POST',
+        headers: { host: 'caller.example', 'x-aiapp-session': sessionToken },
+        body: JSON.stringify({ op: 'ping' }),
+      }),
+      {
+        CATALOG_DB: d1,
+        ARTIFACTS_BUCKET: r2,
+        AIAPP_SESSION_SECRET: secret,
+        STATEFUL_WORKER_CUSTOM_STATEFUL_APP_SESSION_SECRET: providerSecret,
+        STATEFUL_WORKER_CUSTOM_STATEFUL_APP: {
+          async fetch(req: Request) {
+            const forwardedToken = req.headers.get('x-aiapp-session');
+            expect(forwardedToken).toBeTruthy();
+            expect(await verifyWebSessionToken(forwardedToken!, secret)).toBeNull();
+            const verified = await verifyWebSessionToken(forwardedToken!, providerSecret);
+            expect(verified?.id).toBe('usr_env_1');
+            return Response.json({ ok: true }, { status: 200, headers: { 'x-aiapp-side-effect': 'read' } });
+          },
+        },
+      },
+    );
+    expect(overrideSecret200.status).toBe(200);
+    expect(overrideSecret200.headers.get('x-aiapp-side-effect')).toBe('read');
   } finally {
     db.close();
   }

@@ -20,6 +20,7 @@ export interface HostedWorkerEnv {
   readonly AIAPP_SESSION_SECRET?: string;
   readonly HOSTED_ORIGIN_SCHEME?: 'https' | 'http';
   readonly HOSTED_FRAME_POLICY_JSON?: string;
+  readonly [binding: `STATEFUL_WORKER_${string}`]: unknown;
 }
 
 export interface HostedWorkerHandlerOptions {
