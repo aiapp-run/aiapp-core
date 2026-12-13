@@ -11,9 +11,11 @@
  */
 import { ContractError } from './errors.js';
 import {
+  COMPOSABLE_TRUST_TIERS,
   EXECUTION_TARGETS,
   RENDER_MODES,
   SERVICE_SIDE_EFFECTS,
+  type ComposableTrustTier,
   type Digest,
   type ExecutionTarget,
   type KernelIdentityValidationOptions,
@@ -698,4 +700,13 @@ export function expectRequiredServicesList(value: unknown, where: string): strin
     out.push(alias);
   }
   return out;
+}
+
+export function expectComposableTrustTier(value: unknown, where: string): ComposableTrustTier {
+  if (typeof value === 'string' && (COMPOSABLE_TRUST_TIERS as readonly string[]).includes(value)) {
+    return value as ComposableTrustTier;
+  }
+  throw new ContractError(
+    `${where}: expected one of ${COMPOSABLE_TRUST_TIERS.map((t) => JSON.stringify(t)).join(', ')}, got ${fmt(value)}`,
+  );
 }

@@ -80,6 +80,7 @@
  */
 export * from './appdata.js';
 export * from './app-oauth.js';
+export * from './composable-mount.js';
 export * from './cross-plugin-permission.js';
 export * from './dev-profile.js';
 export * from './dsh-dual-namespace.js';

@@ -279,6 +279,9 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           readonly origin?: string;
           readonly scopes?: readonly string[];
           readonly tenantId?: string;
+          readonly callerKind?: 'user' | 'agent';
+          readonly agentConfirmed?: boolean;
+          readonly agentAutoGrantSideEffects?: readonly ('read' | 'write' | 'destructive' | 'billing')[];
         } | null = null;
         if (options.verifySession !== undefined) {
           verifiedUser = await options.verifySession(request);
@@ -292,6 +295,11 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
                 scopes: verified.scopes,
                 ...(verified.tenantId !== undefined ? { tenantId: verified.tenantId } : {}),
                 ...(verified.origin !== undefined ? { origin: verified.origin } : {}),
+                ...(verified.callerKind !== undefined ? { callerKind: verified.callerKind } : {}),
+                ...(verified.agentConfirmed !== undefined ? { agentConfirmed: verified.agentConfirmed } : {}),
+                ...(verified.agentAutoGrantSideEffects !== undefined
+                  ? { agentAutoGrantSideEffects: verified.agentAutoGrantSideEffects }
+                  : {}),
               };
             }
           }

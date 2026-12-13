@@ -25,6 +25,10 @@ export type ExecutionTarget = (typeof EXECUTION_TARGETS)[number];
 export const SERVICE_SIDE_EFFECTS = ['read', 'write', 'destructive', 'billing'] as const;
 export type ServiceSideEffect = (typeof SERVICE_SIDE_EFFECTS)[number];
 
+/** Store-admitted trust tier governing whether an L2 plugin can mount inline or must stay sandboxed. */
+export const COMPOSABLE_TRUST_TIERS = ['verified-composable', 'sandboxed-only'] as const;
+export type ComposableTrustTier = (typeof COMPOSABLE_TRUST_TIERS)[number];
+
 /**
  * Kind of an exported plugin artifact.
  *
@@ -121,6 +125,8 @@ export interface PluginManifest {
   requiredServices?: string[];
   /** Optional manifest-wide canonical `http(s)` egress origins declared by this plugin. */
   allowedEgress?: string[];
+  /** Optional Store-admitted trust tier (`verified-composable` or `sandboxed-only`). */
+  trustTier?: ComposableTrustTier;
 }
 
 /** A plugin referenced by an app declaration. */
@@ -687,6 +693,7 @@ export interface CompositionLock {
     version: string;
     source: { kind: 'local' };
     selectedExports: string[];
+    trustTier?: ComposableTrustTier;
   }[];
   /**
    * Host export's `interfaceVersion` (defaulting to 1) when the app selects a

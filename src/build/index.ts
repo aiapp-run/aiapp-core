@@ -1213,6 +1213,7 @@ export async function buildApp(opts: BuildOptions): Promise<BuildResult> {
       version: p.ref.version,
       source: { kind: 'local' as const },
       selectedExports: [...p.ref.exports],
+      ...(p.manifest.trustTier !== undefined ? { trustTier: p.manifest.trustTier } : {}),
     })),
     hostInterfaceVersion,
     artifacts: withDigest.map((p) => p.record),

@@ -1,0 +1,559 @@
+import { createHash } from 'node:crypto';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { expect, test } from '@playwright/test';
+
+import { buildApp } from '../src/build/index.js';
+import {
+  ContractError,
+  canonicalJson,
+  digestOfJson,
+  parseCompositionLock,
+  parsePluginManifest,
+  resolveComposableMountPolicy,
+} from '../src/contracts/index.js';
+import { D1HostedCatalogFace, type D1DatabaseLike, type D1PreparedStatementLike } from '../src/runtime/d1-catalog.js';
+import {
+  handleHostedServiceDispatchRequest,
+  type HostedLoaderBinding,
+} from '../src/runtime/hosted-dispatch.js';
+import type { HostedArtifactFace, HostedCatalogFace } from '../src/runtime/hosted-entry.js';
+import { createHostedWorkerHandler } from '../src/runtime/hosted-worker.js';
+import { mintWebSessionToken, verifyWebSessionToken } from '../src/runtime/web-session-token.js';
+
+function sha256Digest(text: string): `sha256:${string}` {
+  const hex = createHash('sha256').update(text, 'utf8').digest('hex');
+  return `sha256:${hex}`;
+}
+
+function wrapSqliteD1(db: DatabaseSync): D1DatabaseLike {
+  return {
+    prepare(sql: string): D1PreparedStatementLike {
+      const stmt = db.prepare(sql);
+      let bound: unknown[] = [];
+      return {
+        bind(...values: unknown[]) {
+          bound = values;
+          return this;
+        },
+        async first<T = Record<string, unknown>>() {
+          const row = stmt.get(...(bound as never[])) as T | undefined;
+          return row ?? null;
+        },
+        async all<T = Record<string, unknown>>() {
+          const rows = stmt.all(...(bound as never[])) as T[];
+          return { results: rows };
+        },
+        async run() {
+          const info = stmt.run(...(bound as never[]));
+          return { meta: { changes: Number(info.changes) } };
+        },
+      };
+    },
+    async batch(statements: D1PreparedStatementLike[]) {
+      return Promise.all(statements.map((s) => s.run()));
+    },
+    async exec(sql: string) {
+      db.exec(sql);
+      return {};
+    },
+  };
+}
+
+test('composable mount policy allows inline only for verified-composable with verified digest', () => {
+  expect(
+    resolveComposableMountPolicy({
+      packageId: '@aiapp-gitcell/repo-browser',
+      trustTier: 'verified-composable',
+      digestVerified: true,
+    }),
+  ).toEqual({
+    mode: 'inline-error-boundary',
+    trustTier: 'verified-composable',
+    requireErrorBoundary: true,
+    storagePrefix: 'aiapp:pkg:@aiapp-gitcell/repo-browser:',
+    cssScopePrefix: 'aiapp-pkg-aiapp-gitcell-repo-browser',
+  });
+
+  expect(
+    resolveComposableMountPolicy({
+      packageId: '@aiapp-gitcell/repo-browser',
+      trustTier: 'verified-composable',
+      digestVerified: false,
+    }),
+  ).toEqual({
+    mode: 'iframe-sandbox',
+    trustTier: 'sandboxed-only',
+    sandboxFlags: ['allow-scripts'],
+    reason: 'digest_unverified',
+  });
+
+  expect(
+    resolveComposableMountPolicy({
+      packageId: '@aiapp-gitcell/repo-browser',
+      trustTier: 'sandboxed-only',
+      digestVerified: true,
+    }),
+  ).toEqual({
+    mode: 'iframe-sandbox',
+    trustTier: 'sandboxed-only',
+    sandboxFlags: ['allow-scripts'],
+    reason: 'trust_tier_not_verified_composable',
+  });
+
+  expect(
+    resolveComposableMountPolicy({
+      packageId: '@aiapp-gitcell/repo-browser',
+      digestVerified: true,
+    }),
+  ).toEqual({
+    mode: 'iframe-sandbox',
+    trustTier: 'sandboxed-only',
+    sandboxFlags: ['allow-scripts'],
+    reason: 'trust_tier_not_verified_composable',
+  });
+
+  expect(
+    resolveComposableMountPolicy({
+      packageId: '../bad/pkg',
+      trustTier: 'verified-composable',
+      digestVerified: true,
+    }),
+  ).toEqual({
+    mode: 'iframe-sandbox',
+    trustTier: 'sandboxed-only',
+    sandboxFlags: ['allow-scripts'],
+    reason: 'invalid_package_id',
+  });
+});
+
+test('PluginManifest, buildApp, and CompositionLock round-trip trustTier and reject invalid values', async () => {
+  const manifest = parsePluginManifest({
+    schemaVersion: 1,
+    id: 'widget-pack',
+    version: '1.0.0',
+    trustTier: 'verified-composable',
+    exports: {
+      panel: { kind: 'client', entry: './panel.js' },
+    },
+  });
+  expect(manifest.trustTier).toBe('verified-composable');
+
+  expect(() =>
+    parsePluginManifest({
+      schemaVersion: 1,
+      id: 'widget-pack',
+      version: '1.0.0',
+      trustTier: 'privileged',
+      exports: { panel: { kind: 'client', entry: './panel.js' } },
+    }),
+  ).toThrow(ContractError);
+
+  const workDir = mkdtempSync(join(tmpdir(), 'aiapp-trust-tier-'));
+  try {
+    const pluginDir = join(workDir, 'plugins', 'widget-pack');
+    mkdirSync(pluginDir, { recursive: true });
+    writeFileSync(
+      join(pluginDir, 'plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'widget-pack',
+        version: '1.0.0',
+        trustTier: 'verified-composable',
+        exports: {
+          shell: { kind: 'shell', entry: './index.html' },
+          panel: { kind: 'client', entry: './panel.js' },
+        },
+      }),
+    );
+    writeFileSync(join(pluginDir, 'index.html'), '<!doctype html><html><body>host</body></html>\n');
+    writeFileSync(join(pluginDir, 'panel.js'), 'export const panel = 1;\n');
+    writeFileSync(
+      join(workDir, 'app.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'host-app',
+        name: 'Host App',
+        environment: 'local',
+        domains: ['http://127.0.0.1:8787'],
+        plugins: [{ id: 'widget-pack', version: '1.0.0', exports: ['shell', 'panel'] }],
+      }),
+    );
+    const outDir = join(workDir, 'dist');
+    const result = await buildApp({
+      appJsonPath: join(workDir, 'app.json'),
+      workDir: outDir,
+      pluginDirs: { 'widget-pack': pluginDir },
+    });
+    expect(result.lock.plugins[0]?.trustTier).toBe('verified-composable');
+
+    const reparsed = parseCompositionLock(result.lock);
+    expect(reparsed.plugins[0]?.trustTier).toBe('verified-composable');
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test('web-session-token signs and verifies callerKind, agentConfirmed, and agentAutoGrantSideEffects', async () => {
+  const secret = 'test-secret-0123456789abcdef';
+  const token = await mintWebSessionToken(
+    {
+      id: 'user-1',
+      scopes: ['service:billing:use'],
+      origin: 'https://domon.example',
+      callerKind: 'agent',
+      agentConfirmed: false,
+      agentAutoGrantSideEffects: ['write', 'read', 'write'],
+    },
+    secret,
+  );
+  const verified = await verifyWebSessionToken(token, secret);
+  expect(verified).toEqual({
+    id: 'user-1',
+    scopes: ['service:billing:use'],
+    origin: 'https://domon.example',
+    callerKind: 'agent',
+    agentConfirmed: false,
+    agentAutoGrantSideEffects: ['read', 'write'],
+  });
+
+  // Invalid/corrupt agent fields in payload fail closed on verify
+  const [payloadB64] = token.split('.');
+  const badPayloadB64 = Buffer.from(
+    JSON.stringify({ id: 'user-1', scopes: [], callerKind: 'superagent' }),
+    'utf8',
+  ).toString('base64url');
+  expect(await verifyWebSessionToken(`${badPayloadB64}.${token.split('.')[1]}`, secret)).toBeNull();
+  expect(payloadB64).toBeTruthy();
+});
+
+test('handleHostedServiceDispatchRequest enforces agent sideEffect confirmation gate before loader', async () => {
+  const moduleCode = 'export default { async fetch(req) { return Response.json(await req.json()); } };';
+  const moduleDigest = sha256Digest(moduleCode);
+  let loaderCalls = 0;
+
+  const loader: HostedLoaderBinding = {
+    async get() {
+      loaderCalls += 1;
+      return {
+        getEntrypoint() {
+          return {
+            async fetch(req: Request) {
+              return new Response(await req.text(), {
+                status: 200,
+                headers: { 'content-type': 'application/json' },
+              });
+            },
+          };
+        },
+      };
+    },
+  };
+
+  const artifacts: HostedArtifactFace = {
+    async loadArtifact(digest) {
+      return digest === moduleDigest ? new TextEncoder().encode(moduleCode) : null;
+    },
+  };
+
+  const catalog: HostedCatalogFace = {
+    async resolveEntry() {
+      return {
+        status: 'ok',
+        appId: 'caller-app',
+        environment: 'local',
+        releaseId: 'rel-1',
+        canonicalOrigin: 'https://caller.example',
+        publicOrigins: ['https://caller.example'],
+        hostDepsRevoked: false,
+        artifacts: [],
+        serviceRefs: [
+          { alias: 'svc-read', providerAppId: 'prov', exportName: 'api', interfaceVersion: 1, sideEffect: 'read' },
+          { alias: 'svc-write', providerAppId: 'prov', exportName: 'api', interfaceVersion: 1, sideEffect: 'write' },
+          { alias: 'svc-billing', providerAppId: 'prov', exportName: 'api', interfaceVersion: 1, sideEffect: 'billing' },
+          { alias: 'svc-undeclared', providerAppId: 'prov', exportName: 'api', interfaceVersion: 1 },
+        ],
+      };
+    },
+    async resolveManagedService(q) {
+      return {
+        status: 'ok',
+        providerAppId: q.providerAppId,
+        environment: q.environment,
+        releaseId: 'prov-rel-1',
+        exportName: q.exportName,
+        interfaceVersion: q.interfaceVersion,
+        hostModuleDigest: moduleDigest,
+        devOnly: false,
+      };
+    },
+  };
+
+  // 1. Agent read -> 200
+  const readRes = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.example/service/svc-read',
+    alias: 'svc-read',
+    bodyText: '{"ok":true}',
+    verifiedUser: { id: 'u1', scopes: [], callerKind: 'agent' },
+    catalog,
+    artifacts,
+    loader,
+  });
+  expect(readRes.status).toBe(200);
+  expect(readRes.headers['x-aiapp-side-effect']).toBe('read');
+  expect(loaderCalls).toBe(1);
+
+  // 2. Agent write/billing/undeclared without confirmation -> 403 agent_confirmation_required, 0 loader calls
+  for (const alias of ['svc-write', 'svc-billing', 'svc-undeclared']) {
+    const blocked = await handleHostedServiceDispatchRequest({
+      method: 'POST',
+      url: `https://caller.example/service/${alias}`,
+      alias,
+      bodyText: '{}',
+      verifiedUser: { id: 'u1', scopes: [], callerKind: 'agent' },
+      catalog,
+      artifacts,
+      loader,
+    });
+    expect(blocked.status).toBe(403);
+    const body = JSON.parse(new TextDecoder().decode(blocked.body ?? new Uint8Array()));
+    expect(body.code).toBe('agent_confirmation_required');
+  }
+  expect(loaderCalls).toBe(1);
+
+  // 3. Scoped auto-grant allows write, still blocks billing
+  const autoWrite = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.example/service/svc-write',
+    alias: 'svc-write',
+    bodyText: '{}',
+    verifiedUser: { id: 'u1', scopes: [], callerKind: 'agent', agentAutoGrantSideEffects: ['write'] },
+    catalog,
+    artifacts,
+    loader,
+  });
+  expect(autoWrite.status).toBe(200);
+  expect(loaderCalls).toBe(2);
+
+  const autoBlockedBilling = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.example/service/svc-billing',
+    alias: 'svc-billing',
+    bodyText: '{}',
+    verifiedUser: { id: 'u1', scopes: [], callerKind: 'agent', agentAutoGrantSideEffects: ['write'] },
+    catalog,
+    artifacts,
+    loader,
+  });
+  expect(autoBlockedBilling.status).toBe(403);
+  expect(loaderCalls).toBe(2);
+
+  // 4. Signed agentConfirmed: true allows billing and forwards callerKind + sideEffect to isolate envelope
+  const confirmedBilling = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.example/service/svc-billing',
+    alias: 'svc-billing',
+    bodyText: '{"amount":10}',
+    verifiedUser: { id: 'u1', scopes: [], callerKind: 'agent', agentConfirmed: true },
+    catalog,
+    artifacts,
+    loader,
+  });
+  expect(confirmedBilling.status).toBe(200);
+  const envelope = JSON.parse(new TextDecoder().decode(confirmedBilling.body ?? new Uint8Array()));
+  expect(envelope.context.callerKind).toBe('agent');
+  expect(envelope.service.sideEffect).toBe('billing');
+});
+
+test('D1HostedCatalogFace + createHostedWorkerHandler propagates lock serviceRefs[].sideEffect and enforces signed token', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    CREATE TABLE releases (
+      id TEXT PRIMARY KEY,
+      app_id TEXT NOT NULL,
+      environment TEXT NOT NULL,
+      lock_json TEXT NOT NULL,
+      lock_digest TEXT NOT NULL,
+      revoked INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE entries (
+      origin TEXT PRIMARY KEY,
+      app_id TEXT NOT NULL,
+      environment TEXT NOT NULL,
+      is_canonical INTEGER NOT NULL DEFAULT 0,
+      revoked INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE release_artifacts (
+      release_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      digest TEXT NOT NULL,
+      media_type TEXT
+    );
+    CREATE TABLE release_export_deps (
+      release_id TEXT NOT NULL,
+      source_kind TEXT NOT NULL DEFAULT 'local',
+      package_id TEXT NOT NULL,
+      package_version TEXT NOT NULL,
+      export_name TEXT NOT NULL,
+      scope TEXT NOT NULL,
+      artifact_digest TEXT NOT NULL
+    );
+    CREATE TABLE published_exports (
+      source_kind TEXT NOT NULL DEFAULT 'local',
+      package_id TEXT NOT NULL,
+      package_version TEXT NOT NULL,
+      export_name TEXT NOT NULL,
+      revoked INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE app_environments (
+      app_id TEXT NOT NULL,
+      environment TEXT NOT NULL,
+      active_release_id TEXT
+    );
+    CREATE TABLE release_services (
+      release_id TEXT NOT NULL,
+      export_name TEXT NOT NULL,
+      interface_version INTEGER NOT NULL,
+      host_module_digest TEXT NOT NULL
+    );
+    CREATE TABLE revoked_app_services (
+      app_id TEXT NOT NULL,
+      environment TEXT NOT NULL,
+      export_name TEXT NOT NULL,
+      interface_version INTEGER NOT NULL
+    );
+  `);
+
+  const moduleCode = 'export default { async fetch() { return Response.json({ ok: true }); } };';
+  const moduleDigest = sha256Digest(moduleCode);
+  const callerLock = {
+    schemaVersion: 1,
+    kernel: { name: 'aiapp-core', version: '0.1.0' },
+    app: { id: 'caller-app', environment: 'local', domains: ['https://caller.example'] },
+    plugins: [{ id: 'ui-plugin', version: '1.0.0', source: { kind: 'local' }, selectedExports: ['client'] }],
+    hostInterfaceVersion: null,
+    artifacts: [],
+    serviceRefs: [
+      {
+        alias: 'prov-write',
+        providerAppId: 'prov-app',
+        exportName: 'api',
+        interfaceVersion: 1,
+        sideEffect: 'write',
+      },
+    ],
+  };
+  const provLock = {
+    schemaVersion: 1,
+    kernel: { name: 'aiapp-core', version: '0.1.0' },
+    app: { id: 'prov-app', environment: 'local', domains: ['https://prov.example'] },
+    plugins: [{ id: 'prov-plugin', version: '1.0.0', source: { kind: 'local' }, selectedExports: ['api'] }],
+    hostInterfaceVersion: 1,
+    artifacts: [{ role: 'host-module', digest: moduleDigest, mediaType: 'application/javascript', byteSize: moduleCode.length }],
+  };
+
+  const callerLockJson = canonicalJson(callerLock);
+  const callerReleaseId = digestOfJson(callerLock);
+  const provLockJson = canonicalJson(provLock);
+  const provReleaseId = digestOfJson(provLock);
+  db.prepare('INSERT INTO releases VALUES (?, ?, ?, ?, ?, 0)').run(
+    callerReleaseId,
+    'caller-app',
+    'local',
+    callerLockJson,
+    callerReleaseId,
+  );
+  db.prepare('INSERT INTO entries VALUES (?, ?, ?, 1, 0)').run(
+    'https://caller.example',
+    'caller-app',
+    'local',
+  );
+  db.prepare('INSERT INTO app_environments VALUES (?, ?, ?)').run('caller-app', 'local', callerReleaseId);
+  db.prepare('INSERT INTO releases VALUES (?, ?, ?, ?, ?, 0)').run(
+    provReleaseId,
+    'prov-app',
+    'local',
+    provLockJson,
+    provReleaseId,
+  );
+  db.prepare('INSERT INTO app_environments VALUES (?, ?, ?)').run('prov-app', 'local', provReleaseId);
+  db.prepare('INSERT INTO entries VALUES (?, ?, ?, 1, 0)').run(
+    'https://prov.example',
+    'prov-app',
+    'local',
+  );
+  db.prepare('INSERT INTO release_services VALUES (?, ?, ?, ?)').run(provReleaseId, 'api', 1, moduleDigest);
+
+  const secret = 'worker-session-secret-0123456789';
+  const handler = createHostedWorkerHandler();
+  const env = {
+    CATALOG_DB: wrapSqliteD1(db),
+    ARTIFACTS_BUCKET: {
+      async get(key: string) {
+        if (key !== `artifacts/${moduleDigest.slice('sha256:'.length)}`) return null;
+        return {
+          async arrayBuffer() {
+            return new TextEncoder().encode(moduleCode).buffer;
+          },
+        };
+      },
+      async put() {},
+      async head() {
+        return null;
+      },
+    },
+    LOADER: {
+      async get() {
+        return {
+          getEntrypoint() {
+            return {
+              async fetch() {
+                return Response.json({ ok: true });
+              },
+            };
+          },
+        };
+      },
+    },
+    AIAPP_SESSION_SECRET: secret,
+  };
+
+  const catalogFace = new D1HostedCatalogFace(wrapSqliteD1(db));
+  const resolved = await catalogFace.resolveEntry('https://caller.example');
+  expect(resolved.status).toBe('ok');
+  if (resolved.status === 'ok') {
+    expect(resolved.serviceRefs?.[0]?.sideEffect).toBe('write');
+  }
+
+  const unconfirmedToken = await mintWebSessionToken(
+    { id: 'u1', scopes: [], origin: 'https://caller.example', callerKind: 'agent' },
+    secret,
+  );
+  const blockedRes = await handler(
+    new Request('https://caller.example/service/prov-write', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-aiapp-session': unconfirmedToken },
+      body: '{}',
+    }),
+    env,
+  );
+  expect(blockedRes.status).toBe(403);
+  expect(blockedRes.headers.get('x-aiapp-side-effect')).toBe('write');
+
+  const confirmedToken = await mintWebSessionToken(
+    { id: 'u1', scopes: [], origin: 'https://caller.example', callerKind: 'agent', agentConfirmed: true },
+    secret,
+  );
+  const okRes = await handler(
+    new Request('https://caller.example/service/prov-write', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-aiapp-session': confirmedToken },
+      body: '{}',
+    }),
+    env,
+  );
+  expect(okRes.status).toBe(200);
+});

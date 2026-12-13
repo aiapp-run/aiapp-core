@@ -1,6 +1,7 @@
 import { ContractError } from '../contracts/errors.js';
 import { canonicalJson, sha256Hex } from '../contracts/hash.js';
 import { parseSafeJson } from '../contracts/safe-json.js';
+import type { ServiceSideEffect } from '../contracts/types.js';
 import { createAppScopedCapabilityBridge, type AppScopedKvStore } from './app-capability-bridge.js';
 import { evaluateDevOnlyDispatchGate } from './dev-profile-gate.js';
 import {
@@ -302,6 +303,7 @@ export interface HostedTrustedCallerContext {
   readonly callerReleaseId: string;
   readonly callId: string;
   readonly grantedScopes: readonly string[];
+  readonly callerKind?: 'user' | 'agent';
 }
 
 export interface HostedServiceDispatchRequestInput {
@@ -313,6 +315,9 @@ export interface HostedServiceDispatchRequestInput {
     readonly id: string;
     readonly scopes?: readonly string[];
     readonly tenantId?: string;
+    readonly callerKind?: 'user' | 'agent';
+    readonly agentConfirmed?: boolean;
+    readonly agentAutoGrantSideEffects?: readonly ServiceSideEffect[];
   } | null;
   readonly claimedUser?: string | null;
   readonly claimedUserId?: string | null;
@@ -372,6 +377,7 @@ export async function handleHostedServiceDispatchRequest(
   const attributionHeaders: Record<string, string> = {
     'x-aiapp-call-id': callId,
     'x-aiapp-provider-app': serviceRef.providerAppId,
+    ...(serviceRef.sideEffect !== undefined ? { 'x-aiapp-side-effect': serviceRef.sideEffect } : {}),
   };
 
   const callDepth = input.callDepth ?? 0;
@@ -410,6 +416,22 @@ export async function handleHostedServiceDispatchRequest(
     );
   }
   const grantedScopes = [...new Set(requiredScopes)].sort();
+
+  if (input.verifiedUser.callerKind === 'agent') {
+    const sideEffect = serviceRef.sideEffect;
+    if (sideEffect !== 'read') {
+      const autoGranted =
+        sideEffect !== undefined && input.verifiedUser.agentAutoGrantSideEffects?.includes(sideEffect) === true;
+      if (input.verifiedUser.agentConfirmed !== true && !autoGranted) {
+        return refusalResponse(
+          'agent_confirmation_required',
+          `agent call to ${serviceRef.alias} (${sideEffect ?? 'undeclared'}) requires explicit user confirmation`,
+          403,
+          attributionHeaders,
+        );
+      }
+    }
+  }
 
   if (typeof input.catalog.resolveManagedService !== 'function') {
     return refusalResponse(
@@ -507,6 +529,7 @@ export async function handleHostedServiceDispatchRequest(
     callerReleaseId: resolution.releaseId,
     callId,
     grantedScopes,
+    ...(input.verifiedUser.callerKind !== undefined ? { callerKind: input.verifiedUser.callerKind } : {}),
   };
   const envelope = {
     input: document,
@@ -516,6 +539,7 @@ export async function handleHostedServiceDispatchRequest(
       providerAppId: serviceRef.providerAppId,
       exportName: serviceRef.exportName,
       interfaceVersion: serviceRef.interfaceVersion,
+      ...(serviceRef.sideEffect !== undefined ? { sideEffect: serviceRef.sideEffect } : {}),
     },
   };
 

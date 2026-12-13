@@ -21,6 +21,7 @@
 //   the optional `framePolicy` (absent = deny) relaxes a LISTED path to
 //   `frame-ancestors <origins>` and drops `x-frame-options`; everything else
 //   keeps the baseline deny posture with the fallback CSP.
+import type { ServiceSideEffect } from '../contracts/types.js';
 import { FRAME_EMBEDDING_DENY_POLICY, frameAncestorsCsp, type FrameEmbeddingPolicy } from './frame-policy.js';
 import { BASELINE_SECURITY_HEADERS, FALLBACK_HTML_CONTENT_SECURITY_POLICY } from './security-headers.js';
 
@@ -43,6 +44,7 @@ export interface HostedServiceRef {
   readonly exportName: string;
   readonly interfaceVersion: number;
   readonly scopes?: readonly string[];
+  readonly sideEffect?: ServiceSideEffect;
 }
 
 export interface HostedManagedServiceQuery {

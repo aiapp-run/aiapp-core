@@ -1,4 +1,7 @@
 import { parseSafeJson } from '../contracts/safe-json.js';
+import { SERVICE_SIDE_EFFECTS, type ServiceSideEffect } from '../contracts/types.js';
+
+export type WebSessionCallerKind = 'user' | 'agent';
 
 export interface WebSessionUser {
   readonly id: string;
@@ -6,6 +9,13 @@ export interface WebSessionUser {
   readonly scopes: readonly string[];
   readonly origin?: string;
   readonly exp?: number;
+  readonly callerKind?: WebSessionCallerKind;
+  readonly agentConfirmed?: boolean;
+  readonly agentAutoGrantSideEffects?: readonly ServiceSideEffect[];
+}
+
+function isServiceSideEffect(value: unknown): value is ServiceSideEffect {
+  return typeof value === 'string' && (SERVICE_SIDE_EFFECTS as readonly string[]).includes(value);
 }
 
 const MAX_ORIGIN_LENGTH = 256;
@@ -99,7 +109,16 @@ export async function mintWebSessionToken(user: WebSessionUser, secret: string):
   if (typeof secret !== 'string' || secret.length === 0) {
     throw new Error('aiapp-core: session secret must be a non-empty string');
   }
-  const payload: { id: string; tenantId?: string; scopes: string[]; origin?: string; exp?: number } = {
+  const payload: {
+    id: string;
+    tenantId?: string;
+    scopes: string[];
+    origin?: string;
+    exp?: number;
+    callerKind?: WebSessionCallerKind;
+    agentConfirmed?: boolean;
+    agentAutoGrantSideEffects?: ServiceSideEffect[];
+  } = {
     id: user.id,
     scopes: [...user.scopes],
   };
@@ -122,6 +141,24 @@ export async function mintWebSessionToken(user: WebSessionUser, secret: string):
       throw new Error('aiapp-core: WebSessionUser.exp must be a positive safe integer');
     }
     payload.exp = user.exp;
+  }
+  if (user.callerKind !== undefined) {
+    if (user.callerKind !== 'user' && user.callerKind !== 'agent') {
+      throw new Error('aiapp-core: WebSessionUser.callerKind must be "user" or "agent"');
+    }
+    payload.callerKind = user.callerKind;
+  }
+  if (user.agentConfirmed !== undefined) {
+    if (typeof user.agentConfirmed !== 'boolean') {
+      throw new Error('aiapp-core: WebSessionUser.agentConfirmed must be a boolean');
+    }
+    payload.agentConfirmed = user.agentConfirmed;
+  }
+  if (user.agentAutoGrantSideEffects !== undefined) {
+    if (!Array.isArray(user.agentAutoGrantSideEffects) || !user.agentAutoGrantSideEffects.every(isServiceSideEffect)) {
+      throw new Error('aiapp-core: WebSessionUser.agentAutoGrantSideEffects must contain valid ServiceSideEffect values');
+    }
+    payload.agentAutoGrantSideEffects = [...new Set(user.agentAutoGrantSideEffects)].sort();
   }
   const payloadB64 = toBase64Url(UTF8_ENCODER.encode(JSON.stringify(payload)));
   const sigB64 = await signPayload(payloadB64, secret);
@@ -184,6 +221,24 @@ export async function verifyWebSessionToken(
       return null;
     }
   }
+  const rawCallerKind = parsed['callerKind'];
+  let callerKind: WebSessionCallerKind | undefined;
+  if (rawCallerKind !== undefined) {
+    if (rawCallerKind !== 'user' && rawCallerKind !== 'agent') return null;
+    callerKind = rawCallerKind;
+  }
+  const rawAgentConfirmed = parsed['agentConfirmed'];
+  let agentConfirmed: boolean | undefined;
+  if (rawAgentConfirmed !== undefined) {
+    if (typeof rawAgentConfirmed !== 'boolean') return null;
+    agentConfirmed = rawAgentConfirmed;
+  }
+  const rawAutoGrants = parsed['agentAutoGrantSideEffects'];
+  let agentAutoGrantSideEffects: ServiceSideEffect[] | undefined;
+  if (rawAutoGrants !== undefined) {
+    if (!Array.isArray(rawAutoGrants) || !rawAutoGrants.every(isServiceSideEffect)) return null;
+    agentAutoGrantSideEffects = [...new Set(rawAutoGrants)].sort();
+  }
 
   return {
     id,
@@ -191,5 +246,8 @@ export async function verifyWebSessionToken(
     scopes: [...scopes],
     ...(origin !== undefined ? { origin } : {}),
     ...(exp !== undefined ? { exp } : {}),
+    ...(callerKind !== undefined ? { callerKind } : {}),
+    ...(agentConfirmed !== undefined ? { agentConfirmed } : {}),
+    ...(agentAutoGrantSideEffects !== undefined ? { agentAutoGrantSideEffects } : {}),
   };
 }

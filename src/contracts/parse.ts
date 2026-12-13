@@ -37,6 +37,7 @@ import {
   expectAllowedEgressList,
   expectArray,
   expectBoolean,
+  expectComposableTrustTier,
   expectExecutionTarget,
   expectKnownFields,
   expectNonEmptyString,
@@ -109,6 +110,7 @@ const PLUGIN_MANIFEST_ROOT_FIELDS: readonly string[] = [
   'sharedExternals',
   'requiredServices',
   'allowedEgress',
+  'trustTier',
 ];
 const PLUGIN_EXPORT_DECL_FIELDS: readonly string[] = [
   'kind',
@@ -237,6 +239,10 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     root.allowedEgress === undefined
       ? undefined
       : expectAllowedEgressList(root.allowedEgress, 'plugin.json.allowedEgress');
+  const manifestTrustTier =
+    root.trustTier === undefined
+      ? undefined
+      : expectComposableTrustTier(root.trustTier, 'plugin.json.trustTier');
 
   const exportsRaw = expectObject(root.exports, 'plugin.json.exports');
   const names = Object.getOwnPropertyNames(exportsRaw);
@@ -337,6 +343,7 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     ...(manifestSharedExternals !== undefined ? { sharedExternals: manifestSharedExternals } : {}),
     ...(manifestRequiredServices !== undefined ? { requiredServices: manifestRequiredServices } : {}),
     ...(manifestAllowedEgress !== undefined ? { allowedEgress: manifestAllowedEgress } : {}),
+    ...(manifestTrustTier !== undefined ? { trustTier: manifestTrustTier } : {}),
   };
 }
 
@@ -805,11 +812,16 @@ export function parseCompositionLock(
     // so no machine-local path is read or echoed here (a legacy "path" field,
     // if present, is loosely ignored, never carried into the parsed lock).
     const selectedExports = expectUniqueStringList(pluginRaw.selectedExports, `${where}.selectedExports`);
+    const trustTier =
+      pluginRaw.trustTier === undefined
+        ? undefined
+        : expectComposableTrustTier(pluginRaw.trustTier, `${where}.trustTier`);
     return {
       id: pluginId,
       version: pluginVersion,
       source: { kind: 'local' as const },
       selectedExports,
+      ...(trustTier !== undefined ? { trustTier } : {}),
     };
   });
 

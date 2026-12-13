@@ -111,6 +111,7 @@ function mapServiceRefs(lock: ReturnType<typeof parseLockContractJson>): readonl
     exportName: ref.exportName,
     interfaceVersion: ref.interfaceVersion,
     ...(ref.scopes !== undefined ? { scopes: [...ref.scopes] } : {}),
+    ...(ref.sideEffect !== undefined ? { sideEffect: ref.sideEffect } : {}),
   }));
 }
 
