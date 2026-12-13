@@ -29,6 +29,12 @@
     "staging": {
       "name": "aiapp-core-staging",
       "workers_dev": false,
+      "services": [
+        {
+          "binding": "STATEFUL_WORKER_AIAPP_GITCELL",
+          "service": "aiapp-gitcell-staging"
+        }
+      ],
       "vars": {
         "HOSTED_ORIGIN_SCHEME": "https"
       }
@@ -36,6 +42,12 @@
     "production": {
       "name": "aiapp-core-prod",
       "workers_dev": false,
+      "services": [
+        {
+          "binding": "STATEFUL_WORKER_AIAPP_GITCELL",
+          "service": "aiapp-gitcell-prod"
+        }
+      ],
       "vars": {
         "HOSTED_ORIGIN_SCHEME": "https"
       }
