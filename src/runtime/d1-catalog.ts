@@ -19,6 +19,9 @@ import {
   type HostedArtifactRef,
   type HostedCatalogFace,
   type HostedEntryResolution,
+  type HostedManagedServiceQuery,
+  type HostedManagedServiceResolution,
+  type HostedServiceRef,
 } from './hosted-entry.js';
 
 /** Minimal structural shape of a D1 prepared statement (bind-first API). */
@@ -67,6 +70,32 @@ const PUBLIC_ORIGINS_SQL = `SELECT origin AS origin
          FROM entries
          WHERE app_id = ? AND environment = ? AND revoked = 0
          ORDER BY rowid ASC`;
+
+const REVOKED_SERVICE_SQL = `SELECT 1 AS revoked
+         FROM revoked_app_services
+         WHERE app_id = ? AND environment = ? AND export_name = ? AND interface_version = ?
+         LIMIT 1`;
+
+const ENTRY_COUNTS_SQL = `SELECT COUNT(*) AS total,
+                COALESCE(SUM(CASE WHEN revoked = 0 THEN 1 ELSE 0 END), 0) AS active
+         FROM entries
+         WHERE app_id = ? AND environment = ?`;
+
+const ACTIVE_RELEASE_SQL = `SELECT active_release_id AS activeReleaseId
+         FROM app_environments
+         WHERE app_id = ? AND environment = ?`;
+
+const SHA256_DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
+
+function mapServiceRefs(lock: ReturnType<typeof parseLockContractJson>): readonly HostedServiceRef[] | undefined {
+  if (!Array.isArray(lock.serviceRefs) || lock.serviceRefs.length === 0) return undefined;
+  return lock.serviceRefs.map((ref) => ({
+    alias: ref.alias,
+    providerAppId: ref.providerAppId,
+    exportName: ref.exportName,
+    interfaceVersion: ref.interfaceVersion,
+  }));
+}
 
 export class D1HostedCatalogFace implements HostedCatalogFace {
   private readonly db: D1DatabaseLike;
@@ -130,6 +159,7 @@ export class D1HostedCatalogFace implements HostedCatalogFace {
         digest: artifact.digest,
         mediaType: artifact.mediaType,
       }));
+      const serviceRefs = mapServiceRefs(lock);
       return {
         status: 'ok',
         appId,
@@ -139,6 +169,7 @@ export class D1HostedCatalogFace implements HostedCatalogFace {
         publicOrigins,
         hostDepsRevoked,
         artifacts,
+        ...(serviceRefs === undefined ? {} : { serviceRefs }),
       };
     } catch (err) {
       if (err instanceof CatalogUnavailableError) {
@@ -148,6 +179,88 @@ export class D1HostedCatalogFace implements HostedCatalogFace {
         cause: new CatalogUnavailableError(`catalog unavailable: failed to resolve entry for origin ${origin}`, {
           cause: err,
         }),
+      });
+    }
+  }
+
+  async resolveManagedService(query: HostedManagedServiceQuery): Promise<HostedManagedServiceResolution> {
+    try {
+      try {
+        const revokedRow = await this.db
+          .prepare(REVOKED_SERVICE_SQL)
+          .bind(query.providerAppId, query.environment, query.exportName, query.interfaceVersion)
+          .first();
+        if (revokedRow !== null) {
+          return { status: 'revoked' };
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes('no such table')) {
+          throw err;
+        }
+      }
+
+      const entryCounts = await this.db
+        .prepare(ENTRY_COUNTS_SQL)
+        .bind(query.providerAppId, query.environment)
+        .first();
+      const totalEntries = entryCounts === null ? 0 : readInt(entryCounts, 'total');
+      const activeEntries = entryCounts === null ? 0 : readInt(entryCounts, 'active');
+      if (totalEntries === 0) return { status: 'not-found' };
+      if (activeEntries === 0) return { status: 'revoked' };
+
+      const appEnvRow = await this.db
+        .prepare(ACTIVE_RELEASE_SQL)
+        .bind(query.providerAppId, query.environment)
+        .first();
+      if (appEnvRow === null) return { status: 'not-found' };
+      const releaseId = readStringOrNull(appEnvRow, 'activeReleaseId');
+      if (releaseId === null || releaseId === '') return { status: 'not-found' };
+
+      const releaseRow = await this.db.prepare(RELEASE_SQL).bind(releaseId).first();
+      if (releaseRow === null) {
+        throw new CatalogUnavailableError(
+          `catalog inconsistent: provider ${query.providerAppId}/${query.environment} points to missing release ${releaseId}`,
+        );
+      }
+      if (readInt(releaseRow, 'revoked') !== 0) {
+        return { status: 'revoked' };
+      }
+
+      const revokedDeps = (await this.db.prepare(REVOKED_EXPORT_DEPS_SQL).bind(releaseId).all()).results;
+      if (revokedDeps.length > 0) {
+        return { status: 'revoked' };
+      }
+
+      const lock = parseLockContractJson(readString(releaseRow, 'lockJson'), releaseId);
+      const hostArtifacts = lock.artifacts.filter((a) => a.role === 'host-module');
+      if (hostArtifacts.length > 1) {
+        throw new CatalogUnavailableError('catalog inconsistent: multiple host-module artifacts in one release');
+      }
+      const hostDigest = hostArtifacts[0]?.digest;
+      if (typeof hostDigest !== 'string' || !SHA256_DIGEST_RE.test(hostDigest)) {
+        return { status: 'not-found' };
+      }
+
+      return {
+        status: 'ok',
+        providerAppId: query.providerAppId,
+        environment: query.environment,
+        releaseId,
+        exportName: query.exportName,
+        interfaceVersion: query.interfaceVersion,
+        hostModuleDigest: hostDigest,
+        devOnly: false,
+      };
+    } catch (err) {
+      if (err instanceof CatalogUnavailableError) {
+        throw new HostedCatalogUnavailableError('catalog unavailable', { cause: err });
+      }
+      throw new HostedCatalogUnavailableError('catalog unavailable', {
+        cause: new CatalogUnavailableError(
+          `catalog unavailable: failed to resolve managed service ${query.providerAppId}/${query.exportName}@${String(query.interfaceVersion)}`,
+          { cause: err },
+        ),
       });
     }
   }

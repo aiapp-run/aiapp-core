@@ -37,6 +37,34 @@ export interface HostedArtifactRef {
   readonly mediaType: string | null;
 }
 
+export interface HostedServiceRef {
+  readonly alias: string;
+  readonly providerAppId: string;
+  readonly exportName: string;
+  readonly interfaceVersion: number;
+}
+
+export interface HostedManagedServiceQuery {
+  readonly providerAppId: string;
+  readonly environment: string;
+  readonly exportName: string;
+  readonly interfaceVersion: number;
+}
+
+export type HostedManagedServiceResolution =
+  | {
+      readonly status: 'ok';
+      readonly providerAppId: string;
+      readonly environment: string;
+      readonly releaseId: string;
+      readonly exportName: string;
+      readonly interfaceVersion: number;
+      readonly hostModuleDigest: string;
+      readonly devOnly: boolean;
+    }
+  | { readonly status: 'not-found' }
+  | { readonly status: 'revoked' };
+
 export type HostedEntryResolution =
   | {
       status: 'ok';
@@ -47,12 +75,17 @@ export type HostedEntryResolution =
       publicOrigins: readonly string[];
       hostDepsRevoked: boolean;
       artifacts: readonly HostedArtifactRef[];
+      serviceRefs?: readonly HostedServiceRef[];
+      devOnly?: boolean;
     }
   | { status: 'not-found' }
   | { status: 'revoked' };
 
 export interface HostedCatalogFace {
   resolveEntry(origin: string): HostedEntryResolution | Promise<HostedEntryResolution>;
+  resolveManagedService?(
+    query: HostedManagedServiceQuery,
+  ): HostedManagedServiceResolution | Promise<HostedManagedServiceResolution>;
 }
 
 export interface HostedArtifactFace {

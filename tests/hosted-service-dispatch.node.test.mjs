@@ -1,0 +1,406 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { canonicalJson, digestOfJson } from '../dist/contracts/hash.js';
+import { createAppScopedCapabilityBridge, InMemoryAppScopedKvStore } from '../dist/runtime/app-capability-bridge.js';
+import { D1HostedCatalogFace } from '../dist/runtime/d1-catalog.js';
+import { handleHostedServiceDispatchRequest } from '../dist/runtime/hosted-dispatch.js';
+import { createHostedWorkerHandler } from '../dist/runtime/hosted-worker.js';
+import { createR2ArtifactFace, r2ArtifactKey } from '../dist/runtime/r2-artifacts.js';
+
+const THIS_DIR = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(THIS_DIR, '..');
+
+function createSqliteD1Adapter() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(join(REPO_ROOT, 'db', 'd1', 'migrations', '0001_hosted_catalog.sql'), 'utf8'));
+  db.exec(readFileSync(join(REPO_ROOT, 'db', 'd1', 'migrations', '0002_managed_services_and_appdata.sql'), 'utf8'));
+  return {
+    db,
+    prepare(query) {
+      let bound = [];
+      const stmt = {
+        bind(...values) {
+          bound = values;
+          return stmt;
+        },
+        async first() {
+          const row = db.prepare(query).get(...bound);
+          return row === undefined ? null : { ...row };
+        },
+        async all() {
+          const rows = db.prepare(query).all(...bound);
+          return { results: rows.map((r) => ({ ...r })) };
+        },
+        async run() {
+          const res = db.prepare(query).run(...bound);
+          return { meta: { changes: Number(res.changes ?? 0) } };
+        },
+      };
+      return stmt;
+    },
+    async batch(statements) {
+      const out = [];
+      for (const s of statements) out.push(await s.run());
+      return out;
+    },
+    async exec(query) {
+      db.exec(query);
+    },
+  };
+}
+
+function makeLock({ appId, environment, origin, hostDigest, hostByteSize, serviceRefs }) {
+  const artifacts = [
+    { role: 'index-html', digest: `sha256:${'a'.repeat(64)}`, mediaType: 'text/html', byteSize: 10 },
+    ...(hostDigest
+      ? [{ role: 'host-module', digest: hostDigest, mediaType: 'text/javascript', byteSize: hostByteSize }]
+      : []),
+  ];
+  return {
+    schemaVersion: 1,
+    kernel: { name: 'aiapp-core', version: '0.1.0' },
+    app: {
+      id: appId,
+      environment,
+      domains: [origin],
+    },
+    plugins: [],
+    hostInterfaceVersion: 1,
+    artifacts,
+    ...(serviceRefs ? { serviceRefs } : {}),
+  };
+}
+
+function seedRelease(adapter, { appId, environment, origin, lock }) {
+  const lockJson = canonicalJson(lock);
+  const releaseId = digestOfJson(lock);
+  const now = '2026-12-13T00:00:00.000Z';
+  adapter.db.prepare('INSERT OR IGNORE INTO apps(id, name, created_at) VALUES (?, ?, ?)').run(appId, appId, now);
+  adapter.db
+    .prepare(
+      `INSERT OR REPLACE INTO entries(origin, app_id, environment, revoked, binding_generation, is_canonical, created_at)
+       VALUES (?, ?, ?, 0, 1, 1, ?)`,
+    )
+    .run(origin, appId, environment, now);
+  adapter.db
+    .prepare(
+      `INSERT OR REPLACE INTO releases(id, app_id, environment, kernel_version, lock_digest, lock_json, revoked, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
+    )
+    .run(releaseId, appId, environment, lock.kernel.version, releaseId, lockJson, now);
+  adapter.db
+    .prepare(
+      `INSERT OR REPLACE INTO app_environments(app_id, environment, active_release_id, release_generation)
+       VALUES (?, ?, ?, 1)`,
+    )
+    .run(appId, environment, releaseId);
+  return releaseId;
+}
+
+function createEvalLoader() {
+  const cache = new Map();
+  return {
+    async get(key, factory) {
+      let entry = cache.get(key);
+      if (!entry) {
+        const config = await factory({});
+        const js = config.modules[config.mainModule].js;
+        const mod = { exports: {} };
+        const fn = new Function('module', 'exports', `${js.replace(/^export default\s+/, 'module.exports = ')}`);
+        fn(mod, mod.exports);
+        entry = {
+          getEntrypoint() {
+            return mod.exports;
+          },
+        };
+        cache.set(key, entry);
+      }
+      return entry;
+    },
+  };
+}
+
+function createR2Bucket() {
+  const blobs = new Map();
+  return {
+    putCode(codeText) {
+      const bytes = new TextEncoder().encode(codeText);
+      const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+      blobs.set(r2ArtifactKey(digest), bytes);
+      return { digest, byteSize: bytes.byteLength };
+    },
+    async get(key) {
+      const bytes = blobs.get(key);
+      if (!bytes) return null;
+      return {
+        async arrayBuffer() {
+          return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        },
+      };
+    },
+    async put(key, val) {
+      blobs.set(key, val instanceof Uint8Array ? val : new TextEncoder().encode(String(val)));
+    },
+    async head(key) {
+      const bytes = blobs.get(key);
+      return bytes ? { size: bytes.byteLength } : null;
+    },
+  };
+}
+
+test('POST /service/<alias> resolves managed provider, upgrades seamlessly, enforces revocation & strips raw cookies', async () => {
+  const d1 = createSqliteD1Adapter();
+  const r2 = createR2Bucket();
+  const loader = createEvalLoader();
+
+  const providerV1 = r2.putCode(
+    `export default {
+      async fetch(request) {
+        const body = await request.json();
+        return Response.json({
+          version: 'v1',
+          echo: body.input,
+          context: body.context,
+          service: body.service,
+          hasCookieHeader: request.headers.has('cookie'),
+          hasAuthHeader: request.headers.has('authorization'),
+        });
+      }
+    };`,
+  );
+
+  const callerReleaseId = seedRelease(d1, {
+    appId: 'caller-app',
+    environment: 'local',
+    origin: 'https://caller.aiapp.run',
+    lock: makeLock({
+      appId: 'caller-app',
+      environment: 'local',
+      origin: 'https://caller.aiapp.run',
+      serviceRefs: [
+        {
+          alias: 'comfyui',
+          providerAppId: 'provider-comfyui',
+          exportName: 'workflow-runner',
+          interfaceVersion: 1,
+        },
+      ],
+    }),
+  });
+
+  const providerV1ReleaseId = seedRelease(d1, {
+    appId: 'provider-comfyui',
+    environment: 'local',
+    origin: 'https://comfyui.aiapp.run',
+    lock: makeLock({
+      appId: 'provider-comfyui',
+      environment: 'local',
+      origin: 'https://comfyui.aiapp.run',
+      hostDigest: providerV1.digest,
+      hostByteSize: providerV1.byteSize,
+    }),
+  });
+
+  const handler = createHostedWorkerHandler({
+    verifySession: (req) => {
+      const user = req.headers.get('x-test-verified-user');
+      return user ? { id: user } : null;
+    },
+  });
+  const env = { CATALOG_DB: d1, ARTIFACTS_BUCKET: r2, LOADER: loader };
+
+  // 1. Authenticated call -> v1 succeeds with trusted context & zero raw Cookie/Auth headers
+  const res1 = await handler(
+    new Request('https://caller.aiapp.run/service/comfyui', {
+      method: 'POST',
+      headers: {
+        host: 'caller.aiapp.run',
+        'content-type': 'application/json',
+        cookie: 'domon_session=secret-raw-cookie',
+        authorization: 'Bearer raw-secret-token',
+        'x-test-verified-user': 'user-42',
+      },
+      body: JSON.stringify({ operation: 'comfyListWorkflows' }),
+    }),
+    env,
+  );
+  assert.equal(res1.status, 200);
+  assert.equal(res1.headers.get('x-aiapp-provider-release'), providerV1ReleaseId);
+  assert.ok(res1.headers.get('x-aiapp-call-id'));
+  const json1 = await res1.json();
+  assert.equal(json1.version, 'v1');
+  assert.deepEqual(json1.echo, { operation: 'comfyListWorkflows' });
+  assert.equal(json1.context.userId, 'user-42');
+  assert.equal(json1.context.callerAppId, 'caller-app');
+  assert.equal(json1.context.callerReleaseId, callerReleaseId);
+  assert.ok(json1.context.callId);
+  assert.equal(json1.hasCookieHeader, false);
+  assert.equal(json1.hasAuthHeader, false);
+
+  // 2. Unauthenticated request -> 401; spoofed x-aiapp-user -> 403
+  const guestRes = await handler(
+    new Request('https://caller.aiapp.run/service/comfyui', {
+      method: 'POST',
+      headers: { host: 'caller.aiapp.run', 'content-type': 'application/json' },
+      body: '{}',
+    }),
+    env,
+  );
+  assert.equal(guestRes.status, 401);
+
+  const spoofRes = await handler(
+    new Request('https://caller.aiapp.run/service/comfyui', {
+      method: 'POST',
+      headers: {
+        host: 'caller.aiapp.run',
+        'content-type': 'application/json',
+        'x-test-verified-user': 'user-42',
+        'x-aiapp-user': 'attacker-99',
+      },
+      body: '{}',
+    }),
+    env,
+  );
+  assert.equal(spoofRes.status, 403);
+
+  // 3. Provider upgrades to v2 (same interfaceVersion=1) -> caller gets v2 without republishing caller
+  const providerV2 = r2.putCode(
+    `export default {
+      async fetch(request) {
+        const body = await request.json();
+        return Response.json({ version: 'v2', context: body.context });
+      }
+    };`,
+  );
+  const providerV2ReleaseId = seedRelease(d1, {
+    appId: 'provider-comfyui',
+    environment: 'local',
+    origin: 'https://comfyui.aiapp.run',
+    lock: makeLock({
+      appId: 'provider-comfyui',
+      environment: 'local',
+      origin: 'https://comfyui.aiapp.run',
+      hostDigest: providerV2.digest,
+      hostByteSize: providerV2.byteSize,
+    }),
+  });
+  const res2 = await handler(
+    new Request('https://caller.aiapp.run/service/comfyui', {
+      method: 'POST',
+      headers: {
+        host: 'caller.aiapp.run',
+        'content-type': 'application/json',
+        'x-test-verified-user': 'user-42',
+      },
+      body: JSON.stringify({ operation: 'comfyListWorkflows' }),
+    }),
+    env,
+  );
+  assert.equal(res2.status, 200);
+  assert.equal(res2.headers.get('x-aiapp-provider-release'), providerV2ReleaseId);
+  const json2 = await res2.json();
+  assert.equal(json2.version, 'v2');
+
+  // 4. Revoke provider service in revoked_app_services -> immediate 410
+  d1.db
+    .prepare(
+      `INSERT INTO revoked_app_services(app_id, environment, export_name, interface_version, revoked_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+    .run('provider-comfyui', 'local', 'workflow-runner', 1, '2026-12-13T01:00:00.000Z');
+  const revokedRes = await handler(
+    new Request('https://caller.aiapp.run/service/comfyui', {
+      method: 'POST',
+      headers: {
+        host: 'caller.aiapp.run',
+        'content-type': 'application/json',
+        'x-test-verified-user': 'user-42',
+      },
+      body: '{}',
+    }),
+    env,
+  );
+  assert.equal(revokedRes.status, 410);
+});
+
+test('devProfile zero-leak gate blocks devOnly managed service outside dev and allows in dev', async () => {
+  const r2 = createR2Bucket();
+  const loader = createEvalLoader();
+  const devArtifact = r2.putCode(`export default { async fetch() { return Response.json({ ok: true }); } };`);
+
+  const catalogForEnv = (environment) => ({
+    async resolveEntry(origin) {
+      if (origin !== 'https://caller.aiapp.run') return { status: 'not-found' };
+      return {
+        status: 'ok',
+        appId: 'caller-app',
+        environment,
+        releaseId: `sha256:${'b'.repeat(64)}`,
+        canonicalOrigin: origin,
+        publicOrigins: [origin],
+        hostDepsRevoked: false,
+        artifacts: [],
+        serviceRefs: [{ alias: 'devsvc', providerAppId: 'dev-provider', exportName: 'preview', interfaceVersion: 1 }],
+      };
+    },
+    async resolveManagedService() {
+      return {
+        status: 'ok',
+        providerAppId: 'dev-provider',
+        environment,
+        releaseId: `sha256:${'c'.repeat(64)}`,
+        exportName: 'preview',
+        interfaceVersion: 1,
+        hostModuleDigest: devArtifact.digest,
+        devOnly: true,
+      };
+    },
+  });
+
+  const artifacts = createR2ArtifactFace(r2);
+  const prodRes = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.aiapp.run/service/devsvc',
+    alias: 'devsvc',
+    bodyText: '{}',
+    verifiedUser: { id: 'u1' },
+    catalog: catalogForEnv('production'),
+    artifacts,
+    loader,
+  });
+  assert.equal(prodRes.status, 403);
+  const prodJson = JSON.parse(new TextDecoder().decode(prodRes.body));
+  assert.equal(prodJson.code, 'dev-only-artifact-outside-dev');
+
+  const devRes = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.aiapp.run/service/devsvc',
+    alias: 'devsvc',
+    bodyText: '{}',
+    verifiedUser: { id: 'u1' },
+    catalog: catalogForEnv('dev'),
+    artifacts,
+    loader,
+  });
+  assert.equal(devRes.status, 200);
+});
+
+test('appId-scoped capability bridge isolates storage between apps and rejects traversal keys', async () => {
+  const store = new InMemoryAppScopedKvStore();
+  const appA = createAppScopedCapabilityBridge({ appId: 'app-a', store });
+  const appB = createAppScopedCapabilityBridge({ appId: 'app-b', store });
+
+  await appA.put('prefs/theme', { dark: true });
+  assert.deepEqual(await appA.get('prefs/theme'), { dark: true });
+  assert.equal(await appB.get('prefs/theme'), undefined);
+  assert.deepEqual(await appB.list(), []);
+
+  await assert.rejects(() => appA.put('../escape', 'x'), /invalid capability bridge storage key/);
+  await assert.rejects(() => appA.put('/leading', 'x'), /invalid capability bridge storage key/);
+});

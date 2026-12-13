@@ -1,7 +1,11 @@
 import { parseSafeJson } from '../contracts/safe-json.js';
 import { D1HostedCatalogFace, type D1DatabaseLike } from './d1-catalog.js';
 import { parseFrameEmbeddingPolicy, type FrameEmbeddingPolicy } from './frame-policy.js';
-import { handleHostedDispatchRequest, type HostedLoaderBinding } from './hosted-dispatch.js';
+import {
+  handleHostedDispatchRequest,
+  handleHostedServiceDispatchRequest,
+  type HostedLoaderBinding,
+} from './hosted-dispatch.js';
 import { handleHostedRequest, type HostedResponse } from './hosted-entry.js';
 import { BASELINE_SECURITY_HEADERS } from './security-headers.js';
 import { createR2ArtifactFace, type R2BucketLike } from './r2-artifacts.js';
@@ -16,7 +20,12 @@ export interface HostedWorkerEnv {
 
 export interface HostedWorkerHandlerOptions {
   readonly framePolicy?: FrameEmbeddingPolicy;
+  readonly verifySession?: (
+    request: Request,
+  ) => Promise<{ readonly id: string } | null> | { readonly id: string } | null;
 }
+
+const SERVICE_PATH_RE = /^\/service\/([A-Za-z0-9._-]+)$/;
 
 type HostedOriginScheme = 'https' | 'http';
 
@@ -216,7 +225,8 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
       const url = hostedRequestUrl(request, origin);
       if (url === null) return emptySecurityResponse(404);
 
-      if (new URL(url).pathname === '/host') {
+      const pathname = new URL(url).pathname;
+      if (pathname === '/host') {
         let bodyText: string | null = null;
         if (request.method.toUpperCase() === 'POST' && bindings.loader !== null) {
           try {
@@ -232,6 +242,36 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           method: request.method,
           url,
           bodyText,
+          catalog: new D1HostedCatalogFace(bindings.catalog),
+          artifacts: createR2ArtifactFace(bindings.artifacts),
+          loader: bindings.loader,
+        });
+        return toResponse(outcome);
+      }
+
+      const serviceMatch = SERVICE_PATH_RE.exec(pathname);
+      if (serviceMatch !== null) {
+        const alias = serviceMatch[1] ?? '';
+        let bodyText: string | null = null;
+        if (request.method.toUpperCase() === 'POST' && bindings.loader !== null) {
+          try {
+            bodyText = await readBoundedDispatchBody(request);
+          } catch (err) {
+            if (err instanceof DispatchBodyTooLargeError) {
+              return errorSecurityResponse(413, 'aiapp-core: dispatch request too large\n');
+            }
+            return errorSecurityResponse(400, 'aiapp-core: dispatch request rejected\n');
+          }
+        }
+        const verifiedUser = options.verifySession ? await options.verifySession(request) : null;
+        const outcome = await handleHostedServiceDispatchRequest({
+          method: request.method,
+          url,
+          alias,
+          bodyText,
+          verifiedUser,
+          claimedUser: request.headers.get('x-aiapp-user'),
+          claimedUserId: request.headers.get('x-aiapp-user-id'),
           catalog: new D1HostedCatalogFace(bindings.catalog),
           artifacts: createR2ArtifactFace(bindings.artifacts),
           loader: bindings.loader,

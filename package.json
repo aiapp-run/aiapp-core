@@ -40,6 +40,10 @@
       "types": "./dist/runtime/hosted-worker.d.ts",
       "import": "./dist/runtime/hosted-worker.js"
     },
+    "./runtime/app-capability-bridge": {
+      "types": "./dist/runtime/app-capability-bridge.d.ts",
+      "import": "./dist/runtime/app-capability-bridge.js"
+    },
     "./runtime/r2-artifacts": {
       "types": "./dist/runtime/r2-artifacts.d.ts",
       "import": "./dist/runtime/r2-artifacts.js"
