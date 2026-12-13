@@ -89,6 +89,34 @@ function isHostedLoaderBinding(value: unknown): value is HostedLoaderBinding {
   return typeof value['get'] === 'function';
 }
 
+function isFetcherLike(value: unknown): value is { fetch(request: Request): Promise<Response> } {
+  return isRecord(value) && typeof value['fetch'] === 'function';
+}
+
+export function statefulWorkerBindingName(providerAppId: string): string {
+  return `STATEFUL_WORKER_${providerAppId.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
+}
+
+export function resolveStatefulWorkerFromEnv(providerAppId: string, env: unknown): HostedStatefulWorkerBinding | null {
+  if (!isRecord(env)) return null;
+  const bindingName = statefulWorkerBindingName(providerAppId);
+  const candidate = Reflect.get(env, bindingName);
+  if (!isFetcherLike(candidate)) return null;
+  const rawSecret = Reflect.get(env, `${bindingName}_SESSION_SECRET`);
+  const sessionSecret = typeof rawSecret === 'string' && rawSecret.length > 0 ? rawSecret : undefined;
+  return {
+    fetch: (req: Request) => Promise.resolve(candidate.fetch(req)),
+    ...(sessionSecret !== undefined ? { sessionSecret } : {}),
+  };
+}
+
+function hasStatefulWorkerBindingInEnv(env: unknown): boolean {
+  if (!isRecord(env)) return false;
+  return Object.getOwnPropertyNames(env).some(
+    (k) => k.startsWith('STATEFUL_WORKER_') && !k.endsWith('_SESSION_SECRET') && isFetcherLike(Reflect.get(env, k)),
+  );
+}
+
 function parseBindings(value: unknown): HostedWorkerBindings | null {
   if (!isRecord(value)) return null;
   const catalog = value['CATALOG_DB'];
@@ -314,10 +342,19 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
         const effectiveOrigin = signedOrigin ?? hostOrigin;
         if (effectiveOrigin === null) return emptySecurityResponse(404);
 
+        const envHasStatefulWorker =
+          options.resolveStatefulWorker === undefined && hasStatefulWorkerBindingInEnv(env);
+        const effectiveResolveStatefulWorker =
+          options.resolveStatefulWorker !== undefined
+            ? (providerAppId: string) => options.resolveStatefulWorker!(providerAppId, bindings)
+            : envHasStatefulWorker
+              ? (providerAppId: string) => resolveStatefulWorkerFromEnv(providerAppId, env)
+              : undefined;
+
         let bodyText: string | null = null;
         if (
           request.method.toUpperCase() === 'POST' &&
-          (bindings.loader !== null || options.resolveStatefulWorker !== undefined)
+          (bindings.loader !== null || effectiveResolveStatefulWorker !== undefined)
         ) {
           try {
             bodyText = await readBoundedDispatchBody(request);
@@ -344,8 +381,8 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           catalog: new D1HostedCatalogFace(bindings.catalog),
           artifacts: createR2ArtifactFace(bindings.artifacts),
           loader: bindings.loader,
-          ...(options.resolveStatefulWorker !== undefined
-            ? { resolveStatefulWorker: (providerAppId: string) => options.resolveStatefulWorker!(providerAppId, bindings) }
+          ...(effectiveResolveStatefulWorker !== undefined
+            ? { resolveStatefulWorker: effectiveResolveStatefulWorker }
             : {}),
           ...(bindings.sessionSecret !== undefined ? { statefulWorkerSessionSecret: bindings.sessionSecret } : {}),
           capabilityBridgeStore: new D1AppScopedKvStore(bindings.catalog),

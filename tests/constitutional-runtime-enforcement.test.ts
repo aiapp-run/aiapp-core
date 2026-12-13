@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -20,7 +20,7 @@ import {
   type HostedLoaderBinding,
 } from '../src/runtime/hosted-dispatch.js';
 import type { HostedArtifactFace, HostedCatalogFace } from '../src/runtime/hosted-entry.js';
-import { createHostedWorkerHandler } from '../src/runtime/hosted-worker.js';
+import hostedWorker, { createHostedWorkerHandler } from '../src/runtime/hosted-worker.js';
 import { mintWebSessionToken, verifyWebSessionToken } from '../src/runtime/web-session-token.js';
 
 function sha256Digest(text: string): `sha256:${string}` {
@@ -735,4 +735,140 @@ test('stateful-worker Service Binding dispatch forwards online envelope + narrow
   });
   expect(overrideOutcome.status).toBe(200);
   expect(overrideOutcome.headers['x-aiapp-side-effect']).toBe('destructive');
+});
+
+test('default hostedWorker resolves STATEFUL_WORKER_* Service Bindings from env and fails closed 503 when unbound', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(join(process.cwd(), 'db', 'd1', 'migrations', '0001_hosted_catalog.sql'), 'utf8'));
+  db.exec(readFileSync(join(process.cwd(), 'db', 'd1', 'migrations', '0002_managed_services_and_appdata.sql'), 'utf8'));
+  try {
+    const d1 = {
+      prepare(query: string) {
+        let bound: unknown[] = [];
+        const stmt = {
+          bind(...values: unknown[]) {
+            bound = values;
+            return stmt;
+          },
+          async first() {
+            const row = db.prepare(query).get(...(bound as never[]));
+            return row === undefined ? null : { ...(row as Record<string, unknown>) };
+          },
+          async all() {
+            const rows = db.prepare(query).all(...(bound as never[]));
+            return { results: rows.map((r) => ({ ...(r as Record<string, unknown>) })) };
+          },
+          async run() {
+            const res = db.prepare(query).run(...(bound as never[]));
+            return { meta: { changes: Number(res.changes ?? 0) } };
+          },
+        };
+        return stmt;
+      },
+      async batch(statements: Array<{ run(): Promise<{ meta: { changes: number } }> }>) {
+        const out: Array<{ meta: { changes: number } }> = [];
+        for (const s of statements) out.push(await s.run());
+        return out;
+      },
+      async exec(query: string) {
+        db.exec(query);
+      },
+    };
+    const r2 = {
+      async get() { return null; },
+      async put() {},
+      async head() { return null; },
+    };
+
+    const seed = (appId: string, origin: string, serviceRefs?: unknown[]) => {
+      const lock = {
+        schemaVersion: 1,
+        kernel: { name: 'aiapp-core', version: '0.1.0' },
+        app: { id: appId, environment: 'local', domains: [origin] },
+        plugins: [],
+        hostInterfaceVersion: 1,
+        artifacts: [{ role: 'index-html', digest: `sha256:${'a'.repeat(64)}`, mediaType: 'text/html', byteSize: 10 }],
+        ...(serviceRefs ? { serviceRefs } : {}),
+      };
+      const lockJson = canonicalJson(lock);
+      const releaseId = digestOfJson(lock);
+      const now = '2026-12-13T00:00:00.000Z';
+      db.prepare('INSERT OR IGNORE INTO apps(id, name, created_at) VALUES (?, ?, ?)').run(appId, appId, now);
+      db.prepare("INSERT OR REPLACE INTO entries(origin, app_id, environment, revoked, binding_generation, is_canonical, created_at) VALUES (?, ?, 'local', 0, 1, 1, ?)").run(origin, appId, now);
+      db.prepare("INSERT OR REPLACE INTO releases(id, app_id, environment, kernel_version, lock_digest, lock_json, revoked, created_at) VALUES (?, ?, 'local', '0.1.0', ?, ?, 0, ?)").run(releaseId, appId, releaseId, lockJson, now);
+      db.prepare("INSERT OR REPLACE INTO app_environments(app_id, environment, active_release_id, release_generation) VALUES (?, 'local', ?, 1)").run(appId, releaseId);
+    };
+
+    seed('caller-app', 'https://caller.example', [
+      {
+        alias: 'svc',
+        providerAppId: 'custom-stateful-app',
+        exportName: 'svc-l3',
+        interfaceVersion: 1,
+        sideEffect: 'write',
+      },
+    ]);
+    seed('custom-stateful-app', 'https://provider.example');
+
+    const secret = 'env-stateful-secret-0123456789abcdef';
+    const sessionToken = await mintWebSessionToken(
+      { id: 'usr_env_1', origin: 'https://caller.example', scopes: ['svc:read'], callerKind: 'user' },
+      secret,
+    );
+
+    const fail404 = await hostedWorker.fetch(
+      new Request('https://caller.example/service/svc', {
+        method: 'POST',
+        headers: { host: 'caller.example', 'x-aiapp-session': sessionToken },
+        body: JSON.stringify({ op: 'ping' }),
+      }),
+      { CATALOG_DB: d1, ARTIFACTS_BUCKET: r2, AIAPP_SESSION_SECRET: secret },
+    );
+    expect(fail404.status).toBe(404);
+
+    const fail503UnboundProvider = await hostedWorker.fetch(
+      new Request('https://caller.example/service/svc', {
+        method: 'POST',
+        headers: { host: 'caller.example', 'x-aiapp-session': sessionToken },
+        body: JSON.stringify({ op: 'ping' }),
+      }),
+      {
+        CATALOG_DB: d1,
+        ARTIFACTS_BUCKET: r2,
+        AIAPP_SESSION_SECRET: secret,
+        STATEFUL_WORKER_OTHER_APP: {
+          async fetch() {
+            throw new Error('must not call unrelated stateful worker');
+          },
+        },
+      } as never,
+    );
+    expect(fail503UnboundProvider.status).toBe(404);
+
+    const ok200 = await hostedWorker.fetch(
+      new Request('https://caller.example/service/svc', {
+        method: 'POST',
+        headers: { host: 'caller.example', 'x-aiapp-session': sessionToken },
+        body: JSON.stringify({ op: 'ping' }),
+      }),
+      {
+        CATALOG_DB: d1,
+        ARTIFACTS_BUCKET: r2,
+        AIAPP_SESSION_SECRET: secret,
+        STATEFUL_WORKER_CUSTOM_STATEFUL_APP: {
+          async fetch(req: Request) {
+            const forwardedToken = req.headers.get('x-aiapp-session');
+            expect(forwardedToken).toBeTruthy();
+            const verified = await verifyWebSessionToken(forwardedToken!, secret);
+            expect(verified?.id).toBe('usr_env_1');
+            return Response.json({ ok: true }, { status: 200, headers: { 'x-aiapp-side-effect': 'read' } });
+          },
+        },
+      } as never,
+    );
+    expect(ok200.status).toBe(200);
+    expect(ok200.headers.get('x-aiapp-side-effect')).toBe('read');
+  } finally {
+    db.close();
+  }
 });
