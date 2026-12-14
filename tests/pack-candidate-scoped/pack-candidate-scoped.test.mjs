@@ -16,7 +16,7 @@ const TSX_BIN = path.join(
   process.platform === 'win32' ? 'tsx.cmd' : 'tsx',
 );
 
-function createScopedPluginFixture(rootDir, pluginId = '@domon-ai/store-plugin') {
+function createScopedPluginFixture(rootDir, pluginId = '@aiapp-run/store-plugin') {
   const pluginDir = path.join(rootDir, 'plugin');
   mkdirSync(pluginDir, { recursive: true });
 
@@ -63,12 +63,12 @@ function createScopedPluginFixture(rootDir, pluginId = '@domon-ai/store-plugin')
   return { pluginDir, appJsonPath, outDir };
 }
 
-test('pack-app-candidate accepts scoped --plugin-dir (@domon-ai/store-plugin) and verifies output', () => {
+test('pack-app-candidate accepts scoped --plugin-dir (@aiapp-run/store-plugin) and verifies output', () => {
   const tmpDir = mkdtempSync(path.join(tmpdir(), 'aiapp-pack-scoped-'));
   try {
     const { pluginDir, appJsonPath, outDir } = createScopedPluginFixture(
       tmpDir,
-      '@domon-ai/store-plugin',
+      '@aiapp-run/store-plugin',
     );
 
     const stdout = execFileSync(
@@ -78,7 +78,7 @@ test('pack-app-candidate accepts scoped --plugin-dir (@domon-ai/store-plugin) an
         '--app-json',
         appJsonPath,
         '--plugin-dir',
-        `@domon-ai/store-plugin=${pluginDir}`,
+        `@aiapp-run/store-plugin=${pluginDir}`,
         '--out',
         outDir,
         '--origin',
@@ -99,7 +99,7 @@ test('pack-app-candidate accepts scoped --plugin-dir (@domon-ai/store-plugin) an
     assert.ok(existsSync(path.join(candidateDir, 'lock.json')));
 
     const lock = JSON.parse(readFileSync(path.join(candidateDir, 'lock.json'), 'utf8'));
-    assert.equal(lock.plugins[0].id, '@domon-ai/store-plugin');
+    assert.equal(lock.plugins[0].id, '@aiapp-run/store-plugin');
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }

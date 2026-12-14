@@ -348,7 +348,7 @@ async function checkScopedIdPolicy() {
 
   const validIds = [
     'hello-plugin',
-    '@domon-ai/store-plugin',
+    '@aiapp-run/store-plugin',
     '@deepseek-ai/dsh-web',
     '@comfy-org/comfyui-frontend',
   ];
@@ -382,24 +382,24 @@ async function checkScopedIdPolicy() {
   }
 
   const key = manifestMod.formatCatalogExportKey({
-    packageId: '@domon-ai/store-plugin',
+    packageId: '@aiapp-run/store-plugin',
     version: '0.1.6',
     exportName: 'market',
   });
-  assert.equal(key, '@domon-ai/store-plugin@0.1.6#market');
+  assert.equal(key, '@aiapp-run/store-plugin@0.1.6#market');
   assert.deepEqual(manifestMod.parseCatalogExportKey(key), {
-    packageId: '@domon-ai/store-plugin',
+    packageId: '@aiapp-run/store-plugin',
     version: '0.1.6',
     exportName: 'market',
   });
 
   const depSpec = manifestMod.formatDepImportSpecifier({
-    packageId: '@domon-ai/store-plugin',
+    packageId: '@aiapp-run/store-plugin',
     exportName: 'market',
   });
-  assert.equal(depSpec, 'aiapp:dep/@domon-ai/store-plugin/market');
+  assert.equal(depSpec, 'aiapp:dep/@aiapp-run/store-plugin/market');
   assert.deepEqual(manifestMod.parseDepImportSpecifier(depSpec), {
-    packageId: '@domon-ai/store-plugin',
+    packageId: '@aiapp-run/store-plugin',
     exportName: 'market',
   });
 
@@ -526,7 +526,7 @@ async function checkSharedExternalsDeduplication() {
     kind: 'layer2:runtime-dynamic-feature',
     schemaVersion: 1,
     layer: 2,
-    packageId: '@domon-ai/store-plugin',
+    packageId: '@aiapp-run/store-plugin',
     version: '0.1.0',
     exportName: 'market',
     exportKind: 'view',
@@ -578,7 +578,7 @@ async function checkSharedExternalsDeduplication() {
   assert.equal(merged.kind, 'resolved');
   assert.equal(merged.entries.length, 1);
   assert.deepEqual(merged.entries[0].consumers, [
-    '@domon-ai/store-plugin',
+    '@aiapp-run/store-plugin',
     '@deepseek-ai/dsh-composer',
   ]);
 

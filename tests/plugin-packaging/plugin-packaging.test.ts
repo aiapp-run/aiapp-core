@@ -95,7 +95,7 @@ function makePublishedStub(args: {
 test.describe('plugin-packaging: scoped package IDs, shared externals, lock digest, and fail-closed deps', () => {
   test('1. Scoped package ID validation, canonical catalog/dep mapping, and end-to-end scoped build + catalog flow', async () => {
     const validIds = [
-      '@domon-ai/store-plugin',
+      '@aiapp-run/store-plugin',
       '@deepseek-ai/dsh-client-ui-shortcuts',
       '@0x-org/plugin-1',
       'hello-plugin',
@@ -107,13 +107,13 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
       expect(parseManifestPackageId(id)).toBe(id);
     }
 
-    const scopedIdentity = parsePackageIdentity('@domon-ai/store-plugin');
+    const scopedIdentity = parsePackageIdentity('@aiapp-run/store-plugin');
     expect(scopedIdentity).toEqual({
       kind: 'scoped',
-      id: '@domon-ai/store-plugin',
-      scope: '@domon-ai',
+      id: '@aiapp-run/store-plugin',
+      scope: '@aiapp-run',
       name: 'store-plugin',
-      catalogPackageKey: '@domon-ai/store-plugin',
+      catalogPackageKey: '@aiapp-run/store-plugin',
     });
 
     const unscopedIdentity = parsePackageIdentity('hello-plugin');
@@ -144,13 +144,13 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
     }
 
     const scopedKey = formatCatalogExportKey({
-      packageId: '@domon-ai/store-plugin',
+      packageId: '@aiapp-run/store-plugin',
       version: '1.2.3-rc.1',
       exportName: 'view',
     });
-    expect(scopedKey).toBe('@domon-ai/store-plugin@1.2.3-rc.1#view');
+    expect(scopedKey).toBe('@aiapp-run/store-plugin@1.2.3-rc.1#view');
     expect(parseCatalogExportKey(scopedKey)).toEqual({
-      packageId: '@domon-ai/store-plugin',
+      packageId: '@aiapp-run/store-plugin',
       version: '1.2.3-rc.1',
       exportName: 'view',
     });
@@ -165,9 +165,9 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
       version: '1.0.0',
       exportName: 'client',
     });
-    expect(() => parseCatalogExportKey('@domon-ai/store-plugin#view')).toThrow(ContractError);
-    expect(() => parseCatalogExportKey('@domon-ai/store-plugin@1.0.0')).toThrow(ContractError);
-    expect(() => parseCatalogExportKey('@domon-ai/store-plugin@1.0.0#a#b')).toThrow(ContractError);
+    expect(() => parseCatalogExportKey('@aiapp-run/store-plugin#view')).toThrow(ContractError);
+    expect(() => parseCatalogExportKey('@aiapp-run/store-plugin@1.0.0')).toThrow(ContractError);
+    expect(() => parseCatalogExportKey('@aiapp-run/store-plugin@1.0.0#a#b')).toThrow(ContractError);
 
     const scopedDepSpec = formatDepImportSpecifier({
       packageId: '@deepseek-ai/dsh-client-ui-shortcuts',
@@ -182,13 +182,13 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
       packageId: 'hello-plugin',
       exportName: 'helper',
     });
-    expect(() => parseDepImportSpecifier('aiapp:dep/@domon-ai/store-plugin')).toThrow(ContractError);
-    expect(() => parseDepImportSpecifier('aiapp:dep/@domon-ai/store-plugin/')).toThrow(ContractError);
+    expect(() => parseDepImportSpecifier('aiapp:dep/@aiapp-run/store-plugin')).toThrow(ContractError);
+    expect(() => parseDepImportSpecifier('aiapp:dep/@aiapp-run/store-plugin/')).toThrow(ContractError);
     expect(() => parseDepImportSpecifier('aiapp:dep/BAD/export')).toThrow(ContractError);
 
     const parsedManifest = parsePluginManifest({
       schemaVersion: 1,
-      id: '@domon-ai/store-plugin',
+      id: '@aiapp-run/store-plugin',
       version: '1.0.0',
       sharedExternals: ['react', 'react-dom'],
       exports: {
@@ -207,13 +207,13 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
         },
       },
     });
-    expect(parsedManifest.id).toBe('@domon-ai/store-plugin');
+    expect(parsedManifest.id).toBe('@aiapp-run/store-plugin');
     expect(parsedManifest.sharedExternals).toEqual(['react', 'react-dom']);
 
     expect(() =>
       parsePluginManifest({
         schemaVersion: 1,
-        id: '@domon-ai/store-plugin',
+        id: '@aiapp-run/store-plugin',
         version: '1.0.0',
         exports: {
           shell: {
@@ -228,11 +228,11 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
     expect(() =>
       parseAppDeclaration({
         schemaVersion: 1,
-        id: '@domon-ai/store-app',
+        id: '@aiapp-run/store-app',
         name: 'Store App',
         environment: 'local',
         domains: ['http://127.0.0.1:19601'],
-        plugins: [{ id: '@domon-ai/store-plugin', version: '1.0.0', exports: ['shell'] }],
+        plugins: [{ id: '@aiapp-run/store-plugin', version: '1.0.0', exports: ['shell'] }],
       }),
     ).toThrow(/app\.json\.id/);
 
@@ -255,7 +255,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
       const storeDir = path.join(scratch, 'store-plugin');
       writeJson(path.join(storeDir, 'plugin.json'), {
         schemaVersion: 1,
-        id: '@domon-ai/store-plugin',
+        id: '@aiapp-run/store-plugin',
         version: '1.0.0',
         exports: {
           shell: { kind: 'shell', entry: './shell.html' },
@@ -315,7 +315,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
         domains: ['http://127.0.0.1:19601'],
         plugins: [
           {
-            id: '@domon-ai/store-plugin',
+            id: '@aiapp-run/store-plugin',
             version: '1.0.0',
             exports: ['shell', 'client', 'view'],
           },
@@ -326,7 +326,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
             {
               id: 'store-main',
               label: 'Store',
-              plugin: '@domon-ai/store-plugin',
+              plugin: '@aiapp-run/store-plugin',
               export: 'view',
             },
           ],
@@ -336,13 +336,13 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
       const appResult = await buildApp({
         appJsonPath,
         workDir,
-        pluginDirs: { '@domon-ai/store-plugin': storeDir },
+        pluginDirs: { '@aiapp-run/store-plugin': storeDir },
         publishedExports: [readBack],
       });
 
       const parsedLock = parseCompositionLock(appResult.lock);
-      expect(parsedLock.plugins[0]?.id).toBe('@domon-ai/store-plugin');
-      expect(parsedLock.views?.items[0]?.pluginId).toBe('@domon-ai/store-plugin');
+      expect(parsedLock.plugins[0]?.id).toBe('@aiapp-run/store-plugin');
+      expect(parsedLock.views?.items[0]?.pluginId).toBe('@aiapp-run/store-plugin');
       expect(
         parsedLock.exportDeps?.some(
           (d) =>
@@ -438,7 +438,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
       });
       writeJson(path.join(pluginDir, 'plugin.json'), {
         schemaVersion: 1,
-        id: '@domon-ai/store-plugin',
+        id: '@aiapp-run/store-plugin',
         version: '1.0.0',
         exports: {
           view: { kind: 'view', entry: './view.tsx' },
@@ -562,7 +562,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
       const widgetDir = path.join(scratch, 'store-widgets');
       writeJson(path.join(widgetDir, 'plugin.json'), {
         schemaVersion: 1,
-        id: '@domon-ai/store-widgets',
+        id: '@aiapp-run/store-widgets',
         version: '1.2.0',
         exports: {
           card: {
@@ -594,7 +594,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
       const appPluginDir = path.join(scratch, 'store-plugin');
       writeJson(path.join(appPluginDir, 'plugin.json'), {
         schemaVersion: 1,
-        id: '@domon-ai/store-plugin',
+        id: '@aiapp-run/store-plugin',
         version: '2.0.0',
         sharedExternals: ['react'],
         exports: {
@@ -603,7 +603,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
             entry: './view.ts',
             dependencies: [
               {
-                packageId: '@domon-ai/store-widgets',
+                packageId: '@aiapp-run/store-widgets',
                 version: '1.2.0',
                 exportName: 'card',
                 artifactDigest: widgetBuilt.exportItem.artifactDigest,
@@ -614,7 +614,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
       });
       writeText(
         path.join(appPluginDir, 'view.ts'),
-        'import { cardTitle } from "aiapp:dep/@domon-ai/store-widgets/card";\n' +
+        'import { cardTitle } from "aiapp:dep/@aiapp-run/store-widgets/card";\n' +
           'export const heading = cardTitle();\n',
       );
 
@@ -632,6 +632,15 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
       expect(run1.dependencyLock.lockDigest).toBe(run2.dependencyLock.lockDigest);
       expect(run1.dependencyLock.dependencies).toEqual([
         {
+          packageId: '@aiapp-run/store-widgets',
+          version: '1.2.0',
+          exportName: 'card',
+          exportKind: 'library',
+          artifactDigest: widgetBuilt.exportItem.artifactDigest,
+          byteSize: widgetBuilt.exportItem.byteSize,
+          direct: true,
+        },
+        {
           packageId: '@domon-ai/core-util',
           version: '1.0.0',
           exportName: 'util',
@@ -639,15 +648,6 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
           artifactDigest: utilBuilt.exportItem.artifactDigest,
           byteSize: utilBuilt.exportItem.byteSize,
           direct: false,
-        },
-        {
-          packageId: '@domon-ai/store-widgets',
-          version: '1.2.0',
-          exportName: 'card',
-          exportKind: 'library',
-          artifactDigest: widgetBuilt.exportItem.artifactDigest,
-          byteSize: widgetBuilt.exportItem.byteSize,
-          direct: true,
         },
       ]);
 
@@ -1009,7 +1009,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
       });
       writeJson(path.join(pluginDir, 'plugin.json'), {
         schemaVersion: 1,
-        id: '@domon-ai/store-plugin',
+        id: '@aiapp-run/store-plugin',
         version: '1.0.0',
         sharedExternals: ['react'],
         exports: {
@@ -1044,7 +1044,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
         domains: ['http://127.0.0.1:19602'],
         plugins: [
           {
-            id: '@domon-ai/store-plugin',
+            id: '@aiapp-run/store-plugin',
             version: '1.0.0',
             exports: ['shell', 'client', 'view'],
           },
@@ -1055,7 +1055,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
             {
               id: 'main',
               label: 'Main',
-              plugin: '@domon-ai/store-plugin',
+              plugin: '@aiapp-run/store-plugin',
               export: 'view',
             },
           ],
@@ -1066,7 +1066,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
       const built = await buildApp({
         appJsonPath,
         workDir,
-        pluginDirs: { '@domon-ai/store-plugin': pluginDir },
+        pluginDirs: { '@aiapp-run/store-plugin': pluginDir },
         sharedExternals: [{ specifier: 'react', provider: 'host', version: '19.3.1' }],
         hostProvidedExternals: { react: '19.3.1', 'react-dom': '19.3.1' },
       });
@@ -1087,7 +1087,7 @@ test.describe('plugin-packaging: scoped package IDs, shared externals, lock dige
         buildApp({
           appJsonPath,
           workDir: failWorkDir,
-          pluginDirs: { '@domon-ai/store-plugin': pluginDir },
+          pluginDirs: { '@aiapp-run/store-plugin': pluginDir },
           hostProvidedExternals: { react: '19.3.1' },
         }),
       ).rejects.toThrow(/host does not provide required shared external "react-dom"/i);

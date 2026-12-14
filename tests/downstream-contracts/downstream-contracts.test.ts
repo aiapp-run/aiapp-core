@@ -119,7 +119,7 @@ function expectLayer2Contract(raw: unknown): DynamicFeaturePluginContract {
 
 test.describe('downstream-contracts: hermetic multi-app contract guarantees', () => {
   test('accepts scoped store package identity and deduplicates Store + DSH + ComfyUI Layer 2 sharedExternals', () => {
-    const storeId = '@domon-ai/store-plugin';
+    const storeId = '@aiapp-run/store-plugin';
     expect(isManifestPackageId(storeId)).toBe(true);
     expect(parseManifestPackageId(storeId)).toBe(storeId);
     expect(parsePackageIdentity(storeId)).toEqual({
@@ -139,7 +139,7 @@ test.describe('downstream-contracts: hermetic multi-app contract guarantees', ()
       version: '0.1.6',
       exportName: 'market',
     });
-    expect(catalogKey).toBe('@domon-ai/store-plugin@0.1.6#market');
+    expect(catalogKey).toBe('@aiapp-run/store-plugin@0.1.6#market');
     expect(parseCatalogExportKey(catalogKey)).toEqual({
       packageId: storeId,
       version: '0.1.6',
@@ -150,7 +150,7 @@ test.describe('downstream-contracts: hermetic multi-app contract guarantees', ()
       packageId: storeId,
       exportName: 'market',
     });
-    expect(depSpec).toBe('aiapp:dep/@domon-ai/store-plugin/market');
+    expect(depSpec).toBe('aiapp:dep/@aiapp-run/store-plugin/market');
     expect(parseDepImportSpecifier(depSpec)).toEqual({
       packageId: storeId,
       exportName: 'market',
@@ -192,7 +192,7 @@ test.describe('downstream-contracts: hermetic multi-app contract guarantees', ()
       kind: 'layer2:runtime-dynamic-feature',
       schemaVersion: 1,
       layer: 2,
-      packageId: '@domon-ai/store-plugin',
+      packageId: '@aiapp-run/store-plugin',
       version: '0.1.6',
       exportName: 'market',
       exportKind: 'view',
@@ -293,13 +293,13 @@ test.describe('downstream-contracts: hermetic multi-app contract guarantees', ()
     if (dedup.kind === 'resolved') {
       const reactEntry = dedup.entries.find((e) => e.specifier === 'react');
       expect(reactEntry?.consumers).toEqual([
-        '@domon-ai/store-plugin',
+        '@aiapp-run/store-plugin',
         'dsh-composer',
         'dsh-shortcuts',
         'comfy',
       ]);
       const cordisEntry = dedup.entries.find((e) => e.specifier === '@deepseek-ai/cordis');
-      expect(cordisEntry?.consumers).toEqual(['@domon-ai/store-plugin', 'dsh-composer']);
+      expect(cordisEntry?.consumers).toEqual(['@aiapp-run/store-plugin', 'dsh-composer']);
     }
 
     const registry = parsePluginLayerRegistry([
@@ -323,9 +323,9 @@ test.describe('downstream-contracts: real read-only verification against aiapp-s
     expect(storeApp.id).toBe('aiapp-store');
     expect(storeApp.plugins.map((p) => `${p.id}@${p.version}`)).toEqual([
       'store-site-shell@0.1.0',
-      '@domon-ai/store-plugin@0.1.6',
+      '@aiapp-run/store-plugin@0.1.6',
     ]);
-    expect(storeApp.views?.items[0]?.plugin).toBe('@domon-ai/store-plugin');
+    expect(storeApp.views?.items[0]?.plugin).toBe('@aiapp-run/store-plugin');
 
     const dshApp = parseAppDeclaration(readJsonFile(path.join(DSH_REPO, 'app.json')));
     expect(dshApp.id).toBe('aiapp-dsh');
@@ -356,7 +356,7 @@ test.describe('downstream-contracts: real read-only verification against aiapp-s
       parsePluginManifest(readJsonFile(manifestPath)),
     );
     expect(parsedManifests.map((m) => m.id)).toEqual([
-      '@domon-ai/store-plugin',
+      '@aiapp-run/store-plugin',
       'store-site-shell',
       'dsh-shell',
       'dsh-composer',
@@ -496,7 +496,7 @@ test.describe('downstream-contracts: real read-only verification against aiapp-s
     }
   });
 
-  test('builds real @domon-ai/store-plugin exports with sharedExternals deduplication and SHA-256 lock verification', async () => {
+  test('builds real @aiapp-run/store-plugin exports with sharedExternals deduplication and SHA-256 lock verification', async () => {
     test.skip(!existsSync(STORE_REPO), 'aiapp-store repo not present in workspace');
 
     const storePluginDir = path.join(STORE_REPO, 'packages', 'store-plugin');
@@ -514,7 +514,7 @@ test.describe('downstream-contracts: real read-only verification against aiapp-s
       hostProvidedExternals: STORE_HOST_PROVIDED_EXTERNALS,
     });
 
-    expect(clientRun1.exportItem.packageId).toBe('@domon-ai/store-plugin');
+    expect(clientRun1.exportItem.packageId).toBe('@aiapp-run/store-plugin');
     expect(clientRun1.dependencyLock.lockDigest).toBe(clientRun2.dependencyLock.lockDigest);
     expect(clientRun1.externalizedSpecifiers).toContain('react');
     expect(clientRun1.externalizedSpecifiers).toContain('react-dom/client');
@@ -532,7 +532,7 @@ test.describe('downstream-contracts: real read-only verification against aiapp-s
       sharedExternals: STORE_HOST_SHARED_EXTERNALS,
       hostProvidedExternals: STORE_HOST_PROVIDED_EXTERNALS,
     });
-    expect(marketBuilt.exportItem.packageId).toBe('@domon-ai/store-plugin');
+    expect(marketBuilt.exportItem.packageId).toBe('@aiapp-run/store-plugin');
     expect(marketBuilt.externalizedSpecifiers).toContain('react');
     expect(marketBuilt.externalizedSpecifiers).toContain('react/jsx-runtime');
     expect(marketBuilt.externalizedSpecifiers).toContain('@deepseek-ai/dsh-client-ui-primitives');
@@ -705,7 +705,7 @@ test.describe('downstream-contracts: real read-only verification against aiapp-s
         workDir: storeWorkDir,
         pluginDirs: {
           'store-site-shell': storeLayer1Dir,
-          '@domon-ai/store-plugin': path.join(STORE_REPO, 'packages', 'store-plugin'),
+          '@aiapp-run/store-plugin': path.join(STORE_REPO, 'packages', 'store-plugin'),
         },
         sharedExternals: STORE_HOST_SHARED_EXTERNALS,
         hostProvidedExternals: STORE_HOST_PROVIDED_EXTERNALS,

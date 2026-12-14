@@ -100,8 +100,8 @@ test('pure Node imports root and all subpaths without tsx loader', async () => {
   assert.equal(launcher.portOfOrigin('http://127.0.0.1:19605'), 19605);
 
   assert.equal(
-    pluginManifest.parseManifestPackageId('@domon-ai/store-plugin', 'test'),
-    '@domon-ai/store-plugin',
+    pluginManifest.parseManifestPackageId('@aiapp-run/store-plugin', 'test'),
+    '@aiapp-run/store-plugin',
   );
   assert.equal(
     buildPackaging.resolvePluginExportDependencies,
