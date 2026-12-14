@@ -116,6 +116,7 @@
     "hosted:admit": "tsx scripts/hosted-admit.ts",
     "kernel:admin": "tsx scripts/kernel-admin.ts",
     "readiness:staging": "node scripts/staging-release-readiness.mjs",
+    "setup:deploy": "node scripts/setup-deploy.mjs",
     "smoke:staging": "node scripts/staging-smoke-check.mjs",
     "demo:dual-kernel": "tsx scripts/dual-version-demo.ts --versions 0.2.2-rc.4,0.2.2-rc.5",
     "distill:dsh": "tsx tools/dsh-distill/cli.ts",
