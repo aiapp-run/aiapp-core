@@ -2671,7 +2671,7 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
         origins: ['https://staging-git.aiapp.run'],
         workers: [
           {
-            name: 'aiapp-gitcell-staging',
+            name: 'gitcell-staging',
             configPath: 'wrangler.jsonc',
             domain: 'staging-git.aiapp.run',
             origin: 'https://staging-git.aiapp.run',

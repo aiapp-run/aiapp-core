@@ -45,7 +45,7 @@ Deploy the four client applications after Stage 1 and Stage 2 are healthy. They 
 | :--- | :--- | :--- | :--- | :--- |
 | `store` | `aiapp-store` | `aiapp-store-worker-staging` | `packages/store-worker/wrangler.jsonc` | D1 `aiapp-store-db-staging` (`DATABASE`, migrations in `packages/store-worker/src`) |
 | `dsh` | `aiapp-dsh` | `aiapp-dsh-staging` | `apps/dsh-site/wrangler.jsonc` | KV `aiapp-dsh-drafts-staging` (`DSH_DRAFTS_KV`) |
-| `gitcell` | `aiapp-gitcell` | `aiapp-gitcell-staging` | `wrangler.jsonc` (`env.staging`) | D1 `gitcell-db-staging` (`DB`), R2 `gitcell-packs-staging` (`REPO_PACKS`), Durable Objects `REPO` (`RepoCell`) and `REGISTRY` (`Registry`) |
+| `gitcell` | `aiapp-gitcell` | `gitcell-staging` | `wrangler.jsonc` (`env.staging`) | D1 `gitcell-db-staging` (`DB`), R2 `gitcell-packs-staging` (`REPO_PACKS`), Durable Objects `REPO` (`RepoCell`) and `REGISTRY` (`Registry`) |
 | `comfyui` | `aiapp-comfyui` | `aiapp-comfyui-worker-staging` | `wrangler.jsonc` (`env.staging`) | D1 `aiapp-comfyui-db-staging` (`DATABASE`), R2 `aiapp-comfyui-storage-staging` (`STORAGE`) |
 
 For each repository:
@@ -75,7 +75,7 @@ Provision every runtime secret through `wrangler secret put`. Never commit real 
 | `domon` | `domon-site-staging` | None | None | `BETTER_AUTH_SECRET` |
 | `store` | `aiapp-store-worker-staging` | `STORE_SSO_CLIENT_SECRET` (16), `STORE_REPORT_IP_SALT` (16) | `STORE_REVIEWER_SUBJECTS` (3), `CORE_PUBLISH_APP_SECRETS_JSON` (16) | `DOMON_SSO_ISSUER`, `DOMON_SSO_CLIENT_ID`, `DOMON_SSO_CLIENT_SECRET`, `STORE_LOCAL_REGISTRATION_ENABLED`, `STORE_LOCAL_PASSWORD_LOGIN_ENABLED`, `STORE_PILOT_ALLOW_LOOPBACK_ISSUER` |
 | `dsh` | `aiapp-dsh-staging` | None | `DSH_SSO_CLIENT_SECRET` (16) | `DSH_SSO_CLIENT_SECRET` |
-| `gitcell` | `aiapp-gitcell-staging` | `GITCELL_OAUTH_CLIENT_SECRET` (16), `GITCELL_SESSION_SECRET` (16) | None | `GITCELL_OAUTH_CLIENT_SECRET`, `GITCELL_SESSION_SECRET` |
+| `gitcell` | `gitcell-staging` | `GITCELL_OAUTH_CLIENT_SECRET` (16), `GITCELL_SESSION_SECRET` (16) | None | `GITCELL_OAUTH_CLIENT_SECRET`, `GITCELL_SESSION_SECRET` |
 | `comfyui` | `aiapp-comfyui-worker-staging` | `COMFYUI_SSO_CLIENT_SECRET` (16) | `COMFY_QUEUE_AUTH_TOKEN` (16) | `COMFYUI_SSO_CLIENT_SECRET`, `COMFY_QUEUE_AUTH_TOKEN`, `SYNTHETIC_AUTH_SECRET` |
 
 Notes on secret matching across repositories:
@@ -186,7 +186,7 @@ Exit code 0 means `ready: true`. Exit code 1 means `ready: false` with `blockers
 1. `domon-auth-worker-staging` (D1 `domon-auth-db-staging`, KV `domon-auth-kv-staging`, `BETTER_AUTH_SECRET`)
 2. `aiapp-core-staging` (D1 `aiapp-core-catalog-staging`)
 3. `aiapp-store-worker-staging` (D1 `aiapp-store-db-staging`)
-4. `domon-site-staging`, `aiapp-dsh-staging`, `aiapp-gitcell-staging`, `aiapp-comfyui-worker-staging` (parallel)
+4. `domon-site-staging`, `aiapp-dsh-staging`, `gitcell-staging`, `aiapp-comfyui-worker-staging` (parallel)
 
 Each Worker entry carries `accountIdPlaceholder` (`REPLACE_WITH_STAGING_ACCOUNT_ID`), per-binding D1 and KV `idPlaceholder` values, and the `wrangler secret put` commands. The commands include `--env staging` for `gitcell` and `comfyui`. Fill the placeholders in each repository's staging config following the per-stage steps above, then re-run the gate until it reports `READY`.
 

@@ -94,7 +94,7 @@ test('deployment order follows the documented dependency contract', () => {
       'aiapp-store-worker-staging',
       'domon-site-staging',
       'aiapp-dsh-staging',
-      'aiapp-gitcell-staging',
+      'gitcell-staging',
       'aiapp-comfyui-worker-staging',
     ],
   );
@@ -134,7 +134,7 @@ test('deployment order follows the documented dependency contract', () => {
   assert.equal(domonSite.kv.length, 0);
   assert.equal(domonSite.secrets.length, 0);
 
-  const gitcellStep = step4Workers.find((worker) => worker.workerName === 'aiapp-gitcell-staging');
+  const gitcellStep = step4Workers.find((worker) => worker.workerName === 'gitcell-staging');
   assert.ok(gitcellStep.secrets.every((secret) => secret.command.includes('--env staging')));
 
   const comfyuiStep = step4Workers.find((worker) => worker.workerName === 'aiapp-comfyui-worker-staging');

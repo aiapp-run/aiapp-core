@@ -49,8 +49,8 @@
       ],
       "services": [
         {
-          "binding": "STATEFUL_WORKER_AIAPP_GITCELL",
-          "service": "aiapp-gitcell-staging"
+          "binding": "STATEFUL_WORKER_GITCELL",
+          "service": "gitcell-staging"
         }
       ],
       "vars": {
@@ -80,8 +80,8 @@
       ],
       "services": [
         {
-          "binding": "STATEFUL_WORKER_AIAPP_GITCELL",
-          "service": "aiapp-gitcell-prod"
+          "binding": "STATEFUL_WORKER_GITCELL",
+          "service": "gitcell-prod"
         }
       ],
       "vars": {

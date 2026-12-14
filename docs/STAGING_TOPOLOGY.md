@@ -23,7 +23,7 @@ Every staging Worker name is lowercase alphanumeric with hyphens and contains `s
 | `dsh` | `aiapp-dsh` | `aiapp-dsh-staging` | `apps/dsh-site/wrangler.jsonc` | `staging-dsh.aiapp.run` | `https://staging-dsh.aiapp.run` |
 | `domon` | `aiapp-domon` | `domon-auth-worker-staging` | `packages/domon-auth-worker/wrangler.jsonc` | `staging-auth.aiapp.run` | `https://staging-auth.aiapp.run` |
 | `domon` | `aiapp-domon` | `domon-site-staging` | `apps/domon-site/wrangler.jsonc` | `staging-domon.aiapp.run` | `https://staging-domon.aiapp.run` |
-| `gitcell` | `aiapp-gitcell` | `aiapp-gitcell-staging` | `wrangler.jsonc` | `staging-git.aiapp.run` | `https://staging-git.aiapp.run` |
+| `gitcell` | `aiapp-gitcell` | `gitcell-staging` | `wrangler.jsonc` | `staging-git.aiapp.run` | `https://staging-git.aiapp.run` |
 | `comfyui` | `aiapp-comfyui` | `aiapp-comfyui-worker-staging` | `wrangler.jsonc` | `staging-comfyui.aiapp.run` | `https://staging-comfyui.aiapp.run` |
 
 `staging-auth.aiapp.run` carries no product brand substring so `aiapp-dsh` can point `DSH_SSO_VERIFY_URL` at it while keeping its repository free of brand tokens.

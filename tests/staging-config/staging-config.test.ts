@@ -705,7 +705,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
       {
         repoId: 'gitcell',
         configInput: {
-          name: 'aiapp-gitcell-staging',
+          name: 'gitcell-staging',
           d1_databases: [
             { binding: 'DB', database_name: 'gitcell-db-staging', database_id: VALID_D1_UUID },
           ],
@@ -725,7 +725,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
             OAUTH2_ENABLED: 'true',
           },
         },
-        expectedWorker: 'aiapp-gitcell-staging',
+        expectedWorker: 'gitcell-staging',
         expectedOrigin: 'https://staging-git.aiapp.run',
       },
       {
@@ -807,7 +807,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
     const driftedGitcell = auditRepoConfigAgainstTopology({
       repoId: 'gitcell',
       configInput: {
-        name: 'aiapp-gitcell-staging',
+        name: 'gitcell-staging',
         d1_databases: [
           { binding: 'DB', database_name: 'gitcell-db-staging', database_id: VALID_D1_UUID },
         ],
@@ -1118,7 +1118,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
     const gitcellBindingNameDrift = auditRepoConfigAgainstTopology({
       repoId: 'gitcell',
       configInput: {
-        name: 'aiapp-gitcell-staging',
+        name: 'gitcell-staging',
         d1_databases: [
           {
             binding: 'DB',
@@ -1473,7 +1473,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
             migrations: [{ tag: 'v1', new_sqlite_classes: ['RepoCell', 'Registry'] }],
             env: {
               staging: {
-                name: 'aiapp-gitcell-staging',
+                name: 'gitcell-staging',
                 workers_dev: false,
                 routes: [{ pattern: 'staging-git.aiapp.run', custom_domain: true }],
                 vars: {
@@ -1569,7 +1569,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
     ).toEqual({
       kind: 'template-only',
       repoId: 'gitcell',
-      workerName: 'aiapp-gitcell-staging',
+      workerName: 'gitcell-staging',
       origin: 'https://staging-git.aiapp.run',
       pendingPlaceholders: ['d1_databases[DB].database_id=00000000-0000-0000-0000-000000000000'],
     });
@@ -1608,7 +1608,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
     ).toBe('drifted');
 
     const resolvedGitcell = resolveWranglerEnvironmentConfig(gitcellRaw);
-    expect(resolvedGitcell['name']).toBe('aiapp-gitcell-staging');
+    expect(resolvedGitcell['name']).toBe('gitcell-staging');
     expect(resolvedGitcell['main']).toBe('src/backend/worker.ts');
     expect(resolvedGitcell['compatibility_date']).toBe('2026-10-23');
     expect(resolvedGitcell['compatibility_flags']).toEqual(['nodejs_compat']);
@@ -1829,7 +1829,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
 
     const emptyWranglerEnvAudit = auditRepoConfigAgainstTopology({
       repoId: 'gitcell',
-      configInput: { name: 'aiapp-gitcell-staging' },
+      configInput: { name: 'gitcell-staging' },
       wranglerEnv: '',
       mode: 'template',
     });

@@ -18,7 +18,7 @@ test('parseAppPackageAiappManifest accepts minimal and full Constitution §3.1 m
 
   const full = parseAppPackageAiappManifest({
     schemaVersion: 1,
-    id: 'aiapp-gitcell',
+    id: 'gitcell',
     render: 'ssr',
     executionTarget: 'stateful-worker',
     allowedEgress: ['https://api.example.com'],
@@ -26,7 +26,7 @@ test('parseAppPackageAiappManifest accepts minimal and full Constitution §3.1 m
     devProfile: false,
     services: {
       gitcell: {
-        providerAppId: 'aiapp-gitcell',
+        providerAppId: 'gitcell',
         exportName: 'gitcell',
         interfaceVersion: 1,
         sideEffect: 'write',
@@ -42,7 +42,7 @@ test('parseAppPackageAiappManifest accepts minimal and full Constitution §3.1 m
       },
     },
   });
-  expect(full.id).toBe('aiapp-gitcell');
+  expect(full.id).toBe('gitcell');
   expect(full.services?.['gitcell']?.operations?.['gitcellDeleteFile']?.sideEffect).toBe('destructive');
   expect(full.services?.['gitcell']?.largeObjects?.transport).toBe('stream');
 });
@@ -94,7 +94,7 @@ test('parseAppPackageAiappManifest refuses mixed #dsh keys and invalid §3.1 fie
       executionTarget: 'stateful-worker',
       services: {
         gitcell: {
-          providerAppId: 'aiapp-gitcell',
+          providerAppId: 'gitcell',
           exportName: 'gitcell',
           interfaceVersion: '1',
           sideEffect: 'read',
@@ -111,7 +111,7 @@ test('parseAppPackageAiappManifest refuses mixed #dsh keys and invalid §3.1 fie
       executionTarget: 'stateful-worker',
       services: {
         gitcell: {
-          providerAppId: 'aiapp-gitcell',
+          providerAppId: 'gitcell',
           exportName: 'gitcell',
           interfaceVersion: 1,
           sideEffect: 'write',

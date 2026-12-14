@@ -65,7 +65,7 @@ function wrapSqliteD1(db: DatabaseSync): D1DatabaseLike {
 test('composable mount policy allows inline only for verified-composable with verified digest', () => {
   expect(
     resolveComposableMountPolicy({
-      packageId: '@aiapp-gitcell/repo-browser',
+      packageId: '@gitcell-dev/ui-widgets',
       trustTier: 'verified-composable',
       digestVerified: true,
     }),
@@ -73,13 +73,13 @@ test('composable mount policy allows inline only for verified-composable with ve
     mode: 'inline-error-boundary',
     trustTier: 'verified-composable',
     requireErrorBoundary: true,
-    storagePrefix: 'aiapp:pkg:@aiapp-gitcell/repo-browser:',
-    cssScopePrefix: 'aiapp-pkg-aiapp-gitcell-repo-browser',
+    storagePrefix: 'aiapp:pkg:@gitcell-dev/ui-widgets:',
+    cssScopePrefix: 'aiapp-pkg-gitcell-dev-ui-widgets',
   });
 
   expect(
     resolveComposableMountPolicy({
-      packageId: '@aiapp-gitcell/repo-browser',
+      packageId: '@gitcell-dev/ui-widgets',
       trustTier: 'verified-composable',
       digestVerified: false,
     }),
@@ -92,7 +92,7 @@ test('composable mount policy allows inline only for verified-composable with ve
 
   expect(
     resolveComposableMountPolicy({
-      packageId: '@aiapp-gitcell/repo-browser',
+      packageId: '@gitcell-dev/ui-widgets',
       trustTier: 'sandboxed-only',
       digestVerified: true,
     }),
@@ -105,7 +105,7 @@ test('composable mount policy allows inline only for verified-composable with ve
 
   expect(
     resolveComposableMountPolicy({
-      packageId: '@aiapp-gitcell/repo-browser',
+      packageId: '@gitcell-dev/ui-widgets',
       digestVerified: true,
     }),
   ).toEqual({
@@ -579,7 +579,7 @@ test('stateful-worker Service Binding dispatch forwards online envelope + narrow
         serviceRefs: [
           {
             alias: 'gitcell',
-            providerAppId: 'aiapp-gitcell',
+            providerAppId: 'gitcell',
             exportName: 'gitcell',
             interfaceVersion: 1,
             scopes: ['gitcell:read'],
@@ -587,7 +587,7 @@ test('stateful-worker Service Binding dispatch forwards online envelope + narrow
           },
           {
             alias: 'gitcell-write',
-            providerAppId: 'aiapp-gitcell',
+            providerAppId: 'gitcell',
             exportName: 'gitcell',
             interfaceVersion: 1,
             scopes: ['gitcell:write'],
@@ -601,7 +601,7 @@ test('stateful-worker Service Binding dispatch forwards online envelope + narrow
       if (managedStatus === 'ok') {
         return {
           status: 'ok',
-          providerAppId: 'aiapp-gitcell',
+          providerAppId: 'gitcell',
           environment: 'prod',
           releaseId: 'rel_gitcell_1',
           exportName: 'gitcell',
@@ -630,7 +630,7 @@ test('stateful-worker Service Binding dispatch forwards online envelope + narrow
     artifacts,
     loader: null,
     resolveStatefulWorker: (providerAppId) =>
-      providerAppId === 'aiapp-gitcell'
+      providerAppId === 'gitcell'
         ? {
             sessionSecret: gitcellSecret,
             async fetch(req) {
@@ -647,7 +647,7 @@ test('stateful-worker Service Binding dispatch forwards online envelope + narrow
   });
 
   expect(okOutcome.status).toBe(200);
-  expect(okOutcome.headers['x-aiapp-provider-app']).toBe('aiapp-gitcell');
+  expect(okOutcome.headers['x-aiapp-provider-app']).toBe('gitcell');
   expect(okOutcome.headers['x-aiapp-side-effect']).toBe('read');
   expect(recorded).toHaveLength(1);
   expect(recorded[0]?.url).toBe('https://stateful-worker.internal/service/gitcell');
@@ -662,7 +662,7 @@ test('stateful-worker Service Binding dispatch forwards online envelope + narrow
     },
     service: {
       alias: 'gitcell',
-      providerAppId: 'aiapp-gitcell',
+      providerAppId: 'gitcell',
       exportName: 'gitcell',
       interfaceVersion: 1,
       sideEffect: 'read',

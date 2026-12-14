@@ -1081,7 +1081,7 @@ test.describe('downstream-contracts: audit-6repo-staging --repos/--fail-on-drift
         parseJsonc(readFileSync(coreStagingConfigPath, 'utf8'), coreStagingConfigPath),
       );
       writeRepoFile('aiapp-gitcell', 'wrangler.jsonc', {
-        name: 'aiapp-gitcell-staging',
+        name: 'gitcell-staging',
         d1_databases: [
           {
             binding: 'DB',

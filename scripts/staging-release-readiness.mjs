@@ -45,7 +45,7 @@ export const STAGING_DEPLOY_ORDER_STEPS = Object.freeze([
     workerNames: Object.freeze([
       'domon-site-staging',
       'aiapp-dsh-staging',
-      'aiapp-gitcell-staging',
+      'gitcell-staging',
       'aiapp-comfyui-worker-staging',
     ]),
   }),
