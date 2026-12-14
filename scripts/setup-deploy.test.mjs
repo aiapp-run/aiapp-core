@@ -133,6 +133,32 @@ test('patchWranglerPlaceholderIds is scoped per database_name/binding and strict
   assert.equal(prodPatched.changed, true);
   assert.ok(prodPatched.text.includes('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'));
   assert.ok(prodPatched.text.includes('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'));
+
+  const nestedTrap = JSON.stringify(
+    {
+      vars: { nested: { env: { production: { kv_namespaces: [{ binding: 'KV', id: '00000000000000000000000000000000' }] } } } },
+      env: {
+        staging: {
+          vars: { production: { kv_namespaces: [{ binding: 'KV', id: '00000000000000000000000000000000' }] } },
+        },
+        production: {
+          kv_namespaces: [{ binding: 'KV', id: 'REPLACE_WITH_KV_NAMESPACE_ID' }],
+        },
+      },
+    },
+    null,
+    2,
+  );
+  const trapPatched = patchWranglerPlaceholderIds(nestedTrap, {
+    env: 'production',
+    hasNamedEnv: true,
+    kvByBinding: { KV: 'cccccccccccccccccccccccccccccccc' },
+  });
+  assert.equal(trapPatched.changed, true);
+  const parsedTrap = JSON.parse(trapPatched.text);
+  assert.equal(parsedTrap.vars.nested.env.production.kv_namespaces[0].id, '00000000000000000000000000000000');
+  assert.equal(parsedTrap.env.staging.vars.production.kv_namespaces[0].id, '00000000000000000000000000000000');
+  assert.equal(parsedTrap.env.production.kv_namespaces[0].id, 'cccccccccccccccccccccccccccccccc');
 });
 
 test('verifyViteRedirectedConfig catches stale staging redirect and passes on matching production config', () => {

@@ -237,6 +237,7 @@ function findJsoncObjectSpan(source, keyName, fromIndex = 0, limitIndex = source
   const keyRe = new RegExp(`"${escaped}"\\s*:\\s*\\{`);
   let inString = false;
   let escapedChar = false;
+  let scanDepth = 0;
   let i = fromIndex;
   while (i < limitIndex) {
     const ch = source[i];
@@ -263,47 +264,59 @@ function findJsoncObjectSpan(source, keyName, fromIndex = 0, limitIndex = source
       i += 2;
       continue;
     }
+    if (ch === '{') {
+      scanDepth += 1;
+      i += 1;
+      continue;
+    }
+    if (ch === '}') {
+      scanDepth -= 1;
+      i += 1;
+      continue;
+    }
     if (ch === '"') {
-      const slice = source.slice(i, limitIndex);
-      const match = keyRe.exec(slice);
-      if (match && match.index === 0) {
-        const openBrace = i + match[0].length - 1;
-        let depth = 0;
-        let j = openBrace;
-        let innerStr = false;
-        let innerEsc = false;
-        while (j < limitIndex) {
-          const c = source[j];
-          const n = source[j + 1];
-          if (innerStr) {
-            if (innerEsc) innerEsc = false;
-            else if (c === '\\') innerEsc = true;
-            else if (c === '"') innerStr = false;
-            j += 1;
-            continue;
-          }
-          if (c === '/' && n === '/') {
-            j += 2;
-            while (j < limitIndex && source[j] !== '\n') j += 1;
-            continue;
-          }
-          if (c === '/' && n === '*') {
-            j += 2;
-            while (j < limitIndex && !(source[j] === '*' && source[j + 1] === '/')) j += 1;
-            j += 2;
-            continue;
-          }
-          if (c === '"') {
-            innerStr = true;
-          } else if (c === '{') {
-            depth += 1;
-          } else if (c === '}') {
-            depth -= 1;
-            if (depth === 0) {
-              return { start: openBrace, end: j + 1 };
+      if (scanDepth === 1) {
+        const slice = source.slice(i, limitIndex);
+        const match = keyRe.exec(slice);
+        if (match && match.index === 0) {
+          const openBrace = i + match[0].length - 1;
+          let depth = 0;
+          let j = openBrace;
+          let innerStr = false;
+          let innerEsc = false;
+          while (j < limitIndex) {
+            const c = source[j];
+            const n = source[j + 1];
+            if (innerStr) {
+              if (innerEsc) innerEsc = false;
+              else if (c === '\\') innerEsc = true;
+              else if (c === '"') innerStr = false;
+              j += 1;
+              continue;
             }
+            if (c === '/' && n === '/') {
+              j += 2;
+              while (j < limitIndex && source[j] !== '\n') j += 1;
+              continue;
+            }
+            if (c === '/' && n === '*') {
+              j += 2;
+              while (j < limitIndex && !(source[j] === '*' && source[j + 1] === '/')) j += 1;
+              j += 2;
+              continue;
+            }
+            if (c === '"') {
+              innerStr = true;
+            } else if (c === '{') {
+              depth += 1;
+            } else if (c === '}') {
+              depth -= 1;
+              if (depth === 0) {
+                return { start: openBrace, end: j + 1 };
+              }
+            }
+            j += 1;
           }
-          j += 1;
         }
       }
       inString = true;
