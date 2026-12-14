@@ -116,6 +116,23 @@ test('patchWranglerPlaceholderIds is scoped per database_name/binding and strict
   });
   assert.equal(second.changed, false);
   assert.equal(second.text, first.text);
+
+  const topPatched = patchWranglerPlaceholderIds(sample, {
+    hasNamedEnv: false,
+    kvByBinding: { KV: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
+  });
+  assert.equal(topPatched.changed, true);
+  assert.ok(topPatched.text.includes('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'));
+  assert.ok(topPatched.text.includes('REPLACE_WITH_KV_NAMESPACE_ID'), 'env.production KV must remain untouched');
+
+  const prodPatched = patchWranglerPlaceholderIds(topPatched.text, {
+    env: 'production',
+    hasNamedEnv: true,
+    kvByBinding: { KV: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' },
+  });
+  assert.equal(prodPatched.changed, true);
+  assert.ok(prodPatched.text.includes('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'));
+  assert.ok(prodPatched.text.includes('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'));
 });
 
 test('verifyViteRedirectedConfig catches stale staging redirect and passes on matching production config', () => {

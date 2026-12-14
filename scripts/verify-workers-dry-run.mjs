@@ -197,7 +197,7 @@ export async function verifyWorkersDryRun(options = {}) {
         wranglerBin,
         ['deploy', '--dry-run', '--outdir', outDir, '--config', tmpConfigPath],
         {
-          cwd: REPO_ROOT,
+          cwd: tmpRoot,
           encoding: 'utf8',
           env,
           maxBuffer: 20 * 1024 * 1024,
@@ -210,7 +210,9 @@ export async function verifyWorkersDryRun(options = {}) {
         const detail = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
         throw new Error(`wrangler deploy --dry-run exited with code ${String(result.status ?? 1)}\n${detail}`);
       }
-      bundlePath = path.join(outDir, 'worker-entry.mjs');
+      const mjsBundle = path.join(outDir, 'worker-entry.mjs');
+      const jsBundle = path.join(outDir, 'worker-entry.js');
+      bundlePath = existsSync(mjsBundle) ? mjsBundle : jsBundle;
     } else {
       await esbuild.build({
         entryPoints: [entryFile],

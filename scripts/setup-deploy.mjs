@@ -232,14 +232,101 @@ export function isPlaceholderResourceId(value) {
 
 const PLACEHOLDER_VALUE_RE = `(?:${PLACEHOLDER_UUID}|${PLACEHOLDER_KV_HEX}|placeholder-[^"]*|REPLACE_WITH_[^"]*)`;
 
-function patchObjectBlockField(configText, anchorKey, anchorVal, targetKey, realId) {
+function findJsoncObjectSpan(source, keyName, fromIndex = 0, limitIndex = source.length) {
+  const escaped = keyName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const keyRe = new RegExp(`"${escaped}"\\s*:\\s*\\{`);
+  let inString = false;
+  let escapedChar = false;
+  let i = fromIndex;
+  while (i < limitIndex) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (inString) {
+      if (escapedChar) {
+        escapedChar = false;
+      } else if (ch === '\\') {
+        escapedChar = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      i += 2;
+      while (i < limitIndex && source[i] !== '\n') i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < limitIndex && !(source[i] === '*' && source[i + 1] === '/')) i += 1;
+      i += 2;
+      continue;
+    }
+    if (ch === '"') {
+      const slice = source.slice(i, limitIndex);
+      const match = keyRe.exec(slice);
+      if (match && match.index === 0) {
+        const openBrace = i + match[0].length - 1;
+        let depth = 0;
+        let j = openBrace;
+        let innerStr = false;
+        let innerEsc = false;
+        while (j < limitIndex) {
+          const c = source[j];
+          const n = source[j + 1];
+          if (innerStr) {
+            if (innerEsc) innerEsc = false;
+            else if (c === '\\') innerEsc = true;
+            else if (c === '"') innerStr = false;
+            j += 1;
+            continue;
+          }
+          if (c === '/' && n === '/') {
+            j += 2;
+            while (j < limitIndex && source[j] !== '\n') j += 1;
+            continue;
+          }
+          if (c === '/' && n === '*') {
+            j += 2;
+            while (j < limitIndex && !(source[j] === '*' && source[j + 1] === '/')) j += 1;
+            j += 2;
+            continue;
+          }
+          if (c === '"') {
+            innerStr = true;
+          } else if (c === '{') {
+            depth += 1;
+          } else if (c === '}') {
+            depth -= 1;
+            if (depth === 0) {
+              return { start: openBrace, end: j + 1 };
+            }
+          }
+          j += 1;
+        }
+      }
+      inString = true;
+      i += 1;
+      continue;
+    }
+    i += 1;
+  }
+  return null;
+}
+
+function patchObjectBlockField(configText, anchorKey, anchorVal, targetKey, realId, regionStart = 0, regionEnd = configText.length) {
+  const head = configText.slice(0, regionStart);
+  const region = configText.slice(regionStart, regionEnd);
+  const tail = configText.slice(regionEnd);
+
   const escapedAnchorKey = anchorKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const escapedAnchorVal = anchorVal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const anchorRe = new RegExp(`"${escapedAnchorKey}"\\s*:\\s*"${escapedAnchorVal}"`, 'g');
   const escapedTargetKey = targetKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const targetRe = new RegExp(`("${escapedTargetKey}"\\s*:\\s*")(${PLACEHOLDER_VALUE_RE})(")`, 'g');
 
-  let out = configText;
+  let out = region;
   let changed = false;
   let match;
   while ((match = anchorRe.exec(out)) !== null) {
@@ -256,7 +343,23 @@ function patchObjectBlockField(configText, anchorKey, anchorVal, targetKey, real
       anchorRe.lastIndex = startBrace + updatedBlock.length;
     }
   }
-  return { text: out, changed };
+  return { text: head + out + tail, changed };
+}
+
+function resolveTargetRanges(configText, env, hasNamedEnv) {
+  const envSpan = findJsoncObjectSpan(configText, 'env');
+  if (hasNamedEnv === true && typeof env === 'string') {
+    if (!envSpan) return [];
+    const targetSpan = findJsoncObjectSpan(configText, env, envSpan.start, envSpan.end);
+    return targetSpan ? [[targetSpan.start, targetSpan.end]] : [];
+  }
+  if (hasNamedEnv === false && envSpan) {
+    return [
+      [0, envSpan.start],
+      [envSpan.end, configText.length],
+    ];
+  }
+  return [[0, configText.length]];
 }
 
 export function patchWranglerPlaceholderIds(configText, scoped = {}) {
@@ -264,17 +367,27 @@ export function patchWranglerPlaceholderIds(configText, scoped = {}) {
   let changed = false;
   const patchedBindings = [];
 
+  const applyScopedPatch = (anchorKey, anchorVal, targetKey, realId, label) => {
+    const ranges = resolveTargetRanges(nextText, scoped.env, scoped.hasNamedEnv);
+    for (let idx = 0; idx < ranges.length; idx += 1) {
+      const updatedRanges = resolveTargetRanges(nextText, scoped.env, scoped.hasNamedEnv);
+      if (idx >= updatedRanges.length) break;
+      const [start, end] = updatedRanges[idx];
+      const res = patchObjectBlockField(nextText, anchorKey, anchorVal, targetKey, realId, start, end);
+      if (res.changed) {
+        nextText = res.text;
+        changed = true;
+        patchedBindings.push(label);
+      }
+    }
+  };
+
   const d1Map = isPlainRecord(scoped.d1ByDatabaseName) ? scoped.d1ByDatabaseName : {};
   for (const [dbName, realId] of Object.entries(d1Map)) {
     if (typeof realId !== 'string' || realId.trim().length === 0 || isPlaceholderResourceId(realId)) {
       continue;
     }
-    const res = patchObjectBlockField(nextText, 'database_name', dbName, 'database_id', realId);
-    if (res.changed) {
-      nextText = res.text;
-      changed = true;
-      patchedBindings.push(`d1:${dbName}`);
-    }
+    applyScopedPatch('database_name', dbName, 'database_id', realId, `d1:${dbName}`);
   }
 
   const kvMap = isPlainRecord(scoped.kvByBinding) ? scoped.kvByBinding : {};
@@ -282,12 +395,7 @@ export function patchWranglerPlaceholderIds(configText, scoped = {}) {
     if (typeof realId !== 'string' || realId.trim().length === 0 || isPlaceholderResourceId(realId)) {
       continue;
     }
-    const res = patchObjectBlockField(nextText, 'binding', bindingName, 'id', realId);
-    if (res.changed) {
-      nextText = res.text;
-      changed = true;
-      patchedBindings.push(`kv:${bindingName}`);
-    }
+    applyScopedPatch('binding', bindingName, 'id', realId, `kv:${bindingName}`);
   }
 
   return { text: nextText, changed, patchedBindings };
@@ -532,7 +640,12 @@ export function applyWorkerDeploy(plan, options = {}) {
   }
 
   const currentCfgText = readFileSync(plan.localConfigPath, 'utf8');
-  const patched = patchWranglerPlaceholderIds(currentCfgText, { d1ByDatabaseName, kvByBinding });
+  const patched = patchWranglerPlaceholderIds(currentCfgText, {
+    env: plan.env,
+    hasNamedEnv: plan.hasNamedEnv,
+    d1ByDatabaseName,
+    kvByBinding,
+  });
   if (patched.changed) {
     writeFileSync(plan.localConfigPath, patched.text, 'utf8');
   }
