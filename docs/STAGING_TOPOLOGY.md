@@ -77,7 +77,7 @@ Cloudflare binding identifiers within a repository cannot collide across D1, R2,
 | `core` | `CATALOG_DB` (`aiapp-core-catalog-staging`, `db/migrations`) | `ARTIFACTS_BUCKET` (`aiapp-core-artifacts-staging`) | None | None | `AIAPP_SESSION_SECRET` (16), `STORE_PUBLISH_IDENTITY` (3), `STORE_PUBLISH_TOKEN` (16) | None |
 | `store` | `DATABASE` (`aiapp-store-db-staging`, `packages/store-worker/src`) | None | None | None | `STORE_SSO_CLIENT_SECRET` (16), `STORE_REPORT_IP_SALT` (16) | `STORE_REVIEWER_SUBJECTS` (3), `CORE_PUBLISH_APP_SECRETS_JSON` (16) |
 | `dsh` | None | None | `DSH_DRAFTS_KV` (`aiapp-dsh-drafts-staging`) | None | None | `DSH_SSO_CLIENT_SECRET` (16) |
-| `domon` | `DATABASE` (`aiapp-auth-db-staging`, `drizzle`, `aiapp-auth-staging`) | None | `KV` (`aiapp-auth-kv-staging`, `aiapp-auth-staging`) | None | `BETTER_AUTH_SECRET` (32) | None |
+| `domon` | `DATABASE` (`aiapp-auth-db-staging`, `drizzle`, `aiapp-auth-staging`), `SESSION_DB` (`domon-site-db-staging`, `domon-site-staging`) | None | `KV` (`aiapp-auth-kv-staging`, `aiapp-auth-staging`) | None | `BETTER_AUTH_SECRET` (32) | None |
 | `gitcell` | `DB` (`gitcell-db-staging`) | `REPO_PACKS` (`gitcell-packs-staging`) | None | `REPO` (`RepoCell`), `REGISTRY` (`Registry`) | `GITCELL_OAUTH_CLIENT_SECRET` (16), `GITCELL_SESSION_SECRET` (16) | None |
 | `comfyui` | `DATABASE` (`aiapp-comfyui-db-staging`) | `STORAGE` (`aiapp-comfyui-storage-staging`) | None | None | `COMFYUI_SSO_CLIENT_SECRET` (16) | `COMFY_QUEUE_AUTH_TOKEN` (16) |
 

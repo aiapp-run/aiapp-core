@@ -130,7 +130,10 @@ test('deployment order follows the documented dependency contract', () => {
 
   const step4Workers = steps[3].workers;
   const domonSite = step4Workers.find((worker) => worker.workerName === 'domon-site-staging');
-  assert.equal(domonSite.d1.length, 0);
+  assert.deepEqual(
+    domonSite.d1.map((entry) => entry.databaseName),
+    ['domon-site-db-staging'],
+  );
   assert.equal(domonSite.kv.length, 0);
   assert.equal(domonSite.secrets.length, 0);
 

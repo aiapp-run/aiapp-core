@@ -692,6 +692,9 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
         repoId: 'domon',
         configInput: {
           name: 'domon-site-staging',
+          d1_databases: [
+            { binding: 'SESSION_DB', database_name: 'domon-site-db-staging', database_id: VALID_D1_UUID },
+          ],
           vars: {
             APP_ID: 'domon-site',
             ENVIRONMENT: 'staging',
@@ -1087,7 +1090,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
     if (domonSiteRealLocalDrift.kind === 'drifted') {
       expect(
         domonSiteRealLocalDrift.issues.some((issue) => issue.kind === 'missing-binding'),
-      ).toBe(false);
+      ).toBe(true);
       const formatted = domonSiteRealLocalDrift.issues.map(formatStagingTopologyAuditIssue);
       expect(formatted.some((d) => d.includes('domon-site-staging'))).toBe(true);
       expect(formatted.some((d) => d.includes('https://staging-domon.aiapp.run'))).toBe(true);
@@ -1112,7 +1115,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
     if (domonSiteInferredWithoutWorkerName.kind === 'drifted') {
       expect(
         domonSiteInferredWithoutWorkerName.issues.some((issue) => issue.kind === 'missing-binding'),
-      ).toBe(false);
+      ).toBe(true);
     }
 
     const gitcellBindingNameDrift = auditRepoConfigAgainstTopology({

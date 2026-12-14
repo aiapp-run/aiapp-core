@@ -35,7 +35,7 @@ Deploy `aiapp-domon` second because `aiapp-auth-staging` (`https://staging-auth.
 curl -fsS https://staging-auth.aiapp.run/.well-known/oauth-authorization-server/api/auth
 ```
 
-4. Deploy `domon-site-staging` (`apps/domon-site/wrangler.jsonc`, `https://staging-domon.aiapp.run`).
+4. Provision D1 database `domon-site-db-staging` (`SESSION_DB`, schema auto-bootstrapped at runtime / ops cron), replace its placeholder `database_id` in `apps/domon-site/wrangler.jsonc` (`env.staging`), and deploy `domon-site-staging` (`https://staging-domon.aiapp.run`).
 
 ### Stage 3: `store`, `dsh`, `gitcell`, and `comfyui`
 

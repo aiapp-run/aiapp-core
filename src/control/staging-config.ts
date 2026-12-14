@@ -2690,7 +2690,14 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
           allowCredentials: true,
         },
         bindings: {
-          d1: [],
+          d1: [
+            {
+              binding: 'SESSION_DB',
+              databaseName: 'domon-site-db-staging',
+              workerName: 'domon-site-staging',
+              required: true,
+            },
+          ],
           r2: [],
           kv: [],
           durableObjects: [],
