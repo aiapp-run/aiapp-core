@@ -56,6 +56,8 @@ Bootstrap each Worker's D1/R2/KV resources and patch placeholder IDs idempotentl
 node ../aiapp-core/scripts/setup-deploy.mjs --worker-dir <dir> --env production --preset official --json
 
 # Provision D1/R2/KV, patch wrangler.jsonc placeholders, and run remote D1 migrations
+# (Automatically dispatches `wrangler d1 migrations apply` for numbered migrations like core/auth/gitcell,
+#  `wrangler d1 execute --file src/schema.sql` for store, and runtime-auto for domon/comfyui)
 node ../aiapp-core/scripts/setup-deploy.mjs --worker-dir <dir> --env production --preset official --apply
 ```
 
@@ -67,10 +69,17 @@ node ../aiapp-core/scripts/setup-deploy.mjs --worker-dir <dir> --env production 
 ### Stage 2 — Official DSH Bundles -> Store Approval -> `domon_preinstalled_plugins` D1 Seed
 Publish official bundles strictly in dependency order after Stage 1 is healthy:
 
-1. Pack & publish (`@aiapp-run/dsh-auth`, `@domon-ai/dsh-*`, `@aiapp-comfyui/dsh-bundle`, `@aiapp-vivari/dsh-bundle`, `@gitcell-dev/dsh-bundle`):
+1. Build & pack Domon's first-party DSH bundles:
+   ```bash
+   cd ../aiapp-domon
+   node scripts/pack-domon-bundles.mjs
+   ```
+2. Pack, publish & approve all official bundles (`@aiapp-run/dsh-auth`, `@domon-ai/dsh-*`, `@aiapp-comfyui/dsh-bundle`, `@aiapp-vivari/dsh-bundle`, `@gitcell-dev/dsh-bundle`) using an authenticated publisher + reviewer session:
    ```bash
    cd ../aiapp-store
    pnpm run publish:bundles --store-origin https://store.aiapp.run \
+     --publisher-cookie "store_session=<PUBLISHER_COOKIE>" \
+     --reviewer-cookie "store_session=<REVIEWER_COOKIE>" \
      --package-dir ../aiapp-auth/packages/dsh-auth \
      --manifest ../aiapp-domon/dist/domon-dsh-bundles/manifest.json \
      --package-dir ../aiapp-comfyui/packages/comfyui-dsh-bundle \
@@ -78,7 +87,7 @@ Publish official bundles strictly in dependency order after Stage 1 is healthy:
      --package-dir ../aiapp-gitcell/packages/gitcell-dsh-bundle \
      --auto-approve --out-preinstalled ../aiapp-domon/dist/domon-dsh-bundles/preinstalled-plugins.json
    ```
-2. Seed `domon_preinstalled_plugins` in `domon-site` D1 (`SESSION_DB`) idempotently:
+3. Seed `domon_preinstalled_plugins` in `domon-site` D1 (`SESSION_DB`) idempotently:
    ```bash
    cd ../aiapp-domon
    pnpm run seed:preinstalled --env production \

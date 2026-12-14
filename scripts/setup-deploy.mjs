@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseSafeJson } from './safe-json.mjs';
@@ -484,6 +484,25 @@ export function verifyViteRedirectedConfig(workerDir, expectedWorkerName, expect
   };
 }
 
+export function resolveD1MigrationStrategy(workerDir, migrationsDir) {
+  if (typeof migrationsDir !== 'string' || migrationsDir.trim().length === 0) {
+    return { mode: 'runtime-auto', target: null };
+  }
+  const absDir = path.resolve(workerDir, migrationsDir);
+  if (!existsSync(absDir)) {
+    return { mode: 'runtime-auto', target: null };
+  }
+  const entries = readdirSync(absDir);
+  const hasNumberedSql = entries.some((name) => /^\d+.*\.sql$/i.test(name));
+  if (hasNumberedSql) {
+    return { mode: 'wrangler-migrations', target: migrationsDir };
+  }
+  if (entries.includes('schema.sql')) {
+    return { mode: 'schema-sql-execute', target: path.join(migrationsDir, 'schema.sql') };
+  }
+  return { mode: 'runtime-auto', target: null };
+}
+
 export function planWorkerDeploy(options = {}) {
   const workerDir = path.resolve(options.workerDir ?? process.cwd());
   const env = options.env ?? 'production';
@@ -521,13 +540,19 @@ export function planWorkerDeploy(options = {}) {
   const rawVars = isPlainRecord(envCfg.vars) ? envCfg.vars : {};
   const renderedVars = renderPresetVars(rawVars, { preset, env, domain, authIssuer });
 
-  const d1 = (Array.isArray(envCfg.d1_databases) ? envCfg.d1_databases : []).map((db) => ({
-    binding: db.binding,
-    databaseName: db.database_name,
-    databaseId: db.database_id ?? PLACEHOLDER_UUID,
-    needsProvision: isPlaceholderResourceId(db.database_id ?? PLACEHOLDER_UUID),
-    migrationsDir: db.migrations_dir ?? null,
-  }));
+  const d1 = (Array.isArray(envCfg.d1_databases) ? envCfg.d1_databases : []).map((db) => {
+    const migrationsDir = db.migrations_dir ?? null;
+    const strategy = resolveD1MigrationStrategy(workerDir, migrationsDir);
+    return {
+      binding: db.binding,
+      databaseName: db.database_name,
+      databaseId: db.database_id ?? PLACEHOLDER_UUID,
+      needsProvision: isPlaceholderResourceId(db.database_id ?? PLACEHOLDER_UUID),
+      migrationsDir,
+      migrationStrategy: strategy.mode,
+      migrationTarget: strategy.target,
+    };
+  });
 
   const r2 = (Array.isArray(envCfg.r2_buckets) ? envCfg.r2_buckets : []).map((bucket) => ({
     binding: bucket.binding,
@@ -664,11 +689,21 @@ export function applyWorkerDeploy(plan, options = {}) {
   }
 
   for (const db of plan.resources.d1) {
-    if (db.migrationsDir) {
-      const envArgs = plan.hasNamedEnv ? ['--env', plan.env] : [];
+    const envArgs = plan.hasNamedEnv ? ['--env', plan.env] : [];
+    if (db.migrationStrategy === 'wrangler-migrations' && db.migrationsDir) {
       execFileSync(
         'pnpm',
         ['exec', 'wrangler', 'd1', 'migrations', 'apply', db.databaseName, '--remote', ...envArgs],
+        {
+          cwd: plan.workerDir,
+          encoding: 'utf8',
+          stdio: 'inherit',
+        },
+      );
+    } else if (db.migrationStrategy === 'schema-sql-execute' && db.migrationTarget) {
+      execFileSync(
+        'pnpm',
+        ['exec', 'wrangler', 'd1', 'execute', db.databaseName, '--remote', '--file', db.migrationTarget, ...envArgs],
         {
           cwd: plan.workerDir,
           encoding: 'utf8',

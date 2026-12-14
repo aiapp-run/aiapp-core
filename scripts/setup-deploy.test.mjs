@@ -53,6 +53,14 @@ test('planWorkerDeploy plans all 8 worker repos for staging and production', () 
   });
   assert.equal(storeProd.hasVitePlugin, true);
   assert.ok(storeProd.resources.r2.some((r) => r.binding === 'BUNDLE_ARTIFACTS'));
+  assert.equal(storeProd.resources.d1[0].migrationStrategy, 'schema-sql-execute');
+
+  const coreProd = planWorkerDeploy({
+    workerDir: ALL_WORKER_DIRS.find((w) => w.id === 'core').dir,
+    env: 'production',
+    preset: 'official',
+  });
+  assert.equal(coreProd.resources.d1[0].migrationStrategy, 'wrangler-migrations');
 
   const domonProd = planWorkerDeploy({
     workerDir: ALL_WORKER_DIRS.find((w) => w.id === 'domon').dir,
@@ -61,6 +69,7 @@ test('planWorkerDeploy plans all 8 worker repos for staging and production', () 
   });
   assert.equal(domonProd.hasVitePlugin, true);
   assert.ok(domonProd.resources.d1.some((d) => d.binding === 'SESSION_DB'));
+  assert.equal(domonProd.resources.d1[0].migrationStrategy, 'runtime-auto');
   assert.equal(domonProd.vars.AIAPP_AUTH_ISSUER, 'https://auth.domon.ai');
 
   const gitcellProd = planWorkerDeploy({
@@ -85,6 +94,20 @@ test('self-host preset rewrites official origins cleanly across all 8 repos', ()
     assert.equal(serialized.includes('aiapp.run'), false, `${worker.id} leaked aiapp.run: ${serialized}`);
     assert.equal(serialized.includes('example.com'), false, `${worker.id} leaked example.com: ${serialized}`);
   }
+
+  const authSelfHost = planWorkerDeploy({
+    workerDir: ALL_WORKER_DIRS.find((w) => w.id === 'auth').dir,
+    env: 'production',
+    preset: 'self-host',
+    domain: 'acme.example',
+  });
+  assert.equal(authSelfHost.vars.STORE_OAUTH_CALLBACKS, 'https://store.acme.example/auth/callback');
+  assert.equal(
+    authSelfHost.vars.DSH_OAUTH_CALLBACKS,
+    'https://app.acme.example/auth/callback,https://dsh.acme.example/auth/callback',
+  );
+  assert.equal(authSelfHost.vars.GITCELL_OAUTH_CALLBACKS, 'https://git.acme.example/user/oauth2/app-git/callback');
+  assert.equal(authSelfHost.vars.COMFYUI_OAUTH_CALLBACKS, 'https://comfyui.acme.example/auth/callback');
 });
 
 test('patchWranglerPlaceholderIds is scoped per database_name/binding and strictly idempotent', () => {

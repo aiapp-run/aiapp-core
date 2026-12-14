@@ -11,7 +11,8 @@
     {
       "binding": "CATALOG_DB",
       "database_name": "aiapp-core-catalog",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "db/d1/migrations"
     }
   ],
   "r2_buckets": [
@@ -43,7 +44,8 @@
         {
           "binding": "CATALOG_DB",
           "database_name": "aiapp-core-catalog-prod",
-          "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+          "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+          "migrations_dir": "db/d1/migrations"
         }
       ],
       "r2_buckets": [
