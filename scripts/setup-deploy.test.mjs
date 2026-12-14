@@ -41,6 +41,8 @@ test('planWorkerDeploy plans all 8 worker repos for staging and production', () 
           `${worker.id} Vite build must set CLOUDFLARE_ENV=${env}`,
         );
       }
+      const varsSerialized = JSON.stringify(plan.vars);
+      assert.equal(varsSerialized.includes('example.com'), false, `${worker.id} (${env}) leaked example.com: ${varsSerialized}`);
     }
   }
 
@@ -81,16 +83,37 @@ test('self-host preset rewrites official origins cleanly across all 8 repos', ()
     const serialized = JSON.stringify(plan.vars);
     assert.equal(serialized.includes('domon.ai'), false, `${worker.id} leaked domon.ai: ${serialized}`);
     assert.equal(serialized.includes('aiapp.run'), false, `${worker.id} leaked aiapp.run: ${serialized}`);
+    assert.equal(serialized.includes('example.com'), false, `${worker.id} leaked example.com: ${serialized}`);
   }
 });
 
-test('patchWranglerPlaceholderIds is strictly idempotent', () => {
-  const sample = '{\n  "d1_databases": [{ "binding": "DB", "database_id": "00000000-0000-0000-0000-000000000000" }]\n}\n';
-  const first = patchWranglerPlaceholderIds(sample, { database_id: '11111111-2222-3333-4444-555555555555' });
+test('patchWranglerPlaceholderIds is scoped per database_name/binding and strictly idempotent', () => {
+  const sample = JSON.stringify(
+    {
+      d1_databases: [{ binding: 'DB', database_name: 'db-staging', database_id: '00000000-0000-0000-0000-000000000000' }],
+      kv_namespaces: [{ binding: 'KV', id: '00000000000000000000000000000000' }],
+      env: {
+        production: {
+          d1_databases: [{ binding: 'DB', database_name: 'db-prod', database_id: 'REPLACE_WITH_D1_DATABASE_ID' }],
+          kv_namespaces: [{ binding: 'KV', id: 'REPLACE_WITH_KV_NAMESPACE_ID' }],
+        },
+      },
+    },
+    null,
+    2,
+  );
+  const first = patchWranglerPlaceholderIds(sample, {
+    d1ByDatabaseName: { 'db-staging': '11111111-2222-3333-4444-555555555555' },
+    kvByBinding: { KV: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
+  });
   assert.equal(first.changed, true);
   assert.ok(first.text.includes('11111111-2222-3333-4444-555555555555'));
+  assert.ok(first.text.includes('REPLACE_WITH_D1_DATABASE_ID'), 'prod D1 placeholder must remain untouched');
+  assert.ok(first.text.includes('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'));
 
-  const second = patchWranglerPlaceholderIds(first.text, { database_id: '99999999-9999-9999-9999-999999999999' });
+  const second = patchWranglerPlaceholderIds(first.text, {
+    d1ByDatabaseName: { 'db-staging': '99999999-9999-9999-9999-999999999999' },
+  });
   assert.equal(second.changed, false);
   assert.equal(second.text, first.text);
 });

@@ -7,6 +7,7 @@ import { parseSafeJson } from './safe-json.mjs';
 
 const THIS_FILE = fileURLToPath(import.meta.url);
 const PLACEHOLDER_UUID = '00000000-0000-0000-0000-000000000000';
+const PLACEHOLDER_KV_HEX = '00000000000000000000000000000000';
 const PLACEHOLDER_PREFIX = 'placeholder-';
 const ALLOWED_ENVS = new Set(['staging', 'production']);
 const ALLOWED_PRESETS = new Set(['official', 'self-host']);
@@ -116,6 +117,45 @@ function rewriteSingleOriginForSelfHost(rawValue, { env, domain, authIssuer }) {
   return rawValue;
 }
 
+function rewriteSingleOriginForOfficial(rawValue, { env, authIssuer }) {
+  const trimmed = rawValue.trim();
+  if (trimmed.length === 0) return trimmed;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return rawValue;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== 'example.com' && !host.endsWith('.example.com')) {
+    return rawValue;
+  }
+  const suffix = parsed.pathname === '/' ? '' : parsed.pathname;
+  const subPrefix = env === 'staging' ? 'staging-' : '';
+  if (host.includes('auth')) {
+    return `${authIssuer}${suffix}`;
+  }
+  if (host.includes('store')) {
+    return `https://${subPrefix}store.aiapp.run${suffix}`;
+  }
+  if (host.includes('git')) {
+    return `https://${subPrefix}git.aiapp.run${suffix}`;
+  }
+  if (host.includes('comfy')) {
+    return `https://${subPrefix}comfyui.aiapp.run${suffix}`;
+  }
+  if (host.includes('vivari')) {
+    return `https://${subPrefix}vivari.aiapp.run${suffix}`;
+  }
+  if (host.includes('dsh')) {
+    return `https://${subPrefix}dsh.aiapp.run${suffix}`;
+  }
+  if (host.includes('core')) {
+    return `https://${subPrefix}core.aiapp.run${suffix}`;
+  }
+  return env === 'staging' ? `https://staging.domon.ai${suffix}` : `https://domon.ai${suffix}`;
+}
+
 export function renderPresetVars(vars, options) {
   const { preset, env, domain, authIssuer } = options;
   const resolvedAuthIssuer = resolveDefaultAuthIssuer({ preset, env, domain, authIssuer });
@@ -139,7 +179,14 @@ export function renderPresetVars(vars, options) {
         out[key] = `${resolvedAuthIssuer}${suffix}`;
         continue;
       }
-      out[key] = rawVal;
+      if (rawVal.includes(',')) {
+        out[key] = rawVal
+          .split(',')
+          .map((part) => rewriteSingleOriginForOfficial(part, { env, authIssuer: resolvedAuthIssuer }))
+          .join(',');
+        continue;
+      }
+      out[key] = rewriteSingleOriginForOfficial(rawVal, { env, authIssuer: resolvedAuthIssuer });
       continue;
     }
 
@@ -177,27 +224,70 @@ export function isPlaceholderResourceId(value) {
   return (
     trimmed.length === 0 ||
     trimmed === PLACEHOLDER_UUID ||
+    trimmed === PLACEHOLDER_KV_HEX ||
     trimmed.startsWith(PLACEHOLDER_PREFIX) ||
     /^(?:YOUR|REPLACE_WITH)[_-]/i.test(trimmed)
   );
 }
 
-export function patchWranglerPlaceholderIds(configText, replacements) {
+const PLACEHOLDER_VALUE_RE = `(?:${PLACEHOLDER_UUID}|${PLACEHOLDER_KV_HEX}|placeholder-[^"]*|REPLACE_WITH_[^"]*)`;
+
+function patchObjectBlockField(configText, anchorKey, anchorVal, targetKey, realId) {
+  const escapedAnchorKey = anchorKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedAnchorVal = anchorVal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const anchorRe = new RegExp(`"${escapedAnchorKey}"\\s*:\\s*"${escapedAnchorVal}"`, 'g');
+  const escapedTargetKey = targetKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const targetRe = new RegExp(`("${escapedTargetKey}"\\s*:\\s*")(${PLACEHOLDER_VALUE_RE})(")`, 'g');
+
+  let out = configText;
+  let changed = false;
+  let match;
+  while ((match = anchorRe.exec(out)) !== null) {
+    const startBrace = out.lastIndexOf('{', match.index);
+    const endBrace = out.indexOf('}', match.index);
+    if (startBrace === -1 || endBrace === -1 || endBrace < startBrace) continue;
+    const block = out.slice(startBrace, endBrace + 1);
+    const updatedBlock = block.replace(targetRe, (_m, prefix, _oldId, suffix) => {
+      changed = true;
+      return `${prefix}${realId}${suffix}`;
+    });
+    if (updatedBlock !== block) {
+      out = out.slice(0, startBrace) + updatedBlock + out.slice(endBrace + 1);
+      anchorRe.lastIndex = startBrace + updatedBlock.length;
+    }
+  }
+  return { text: out, changed };
+}
+
+export function patchWranglerPlaceholderIds(configText, scoped = {}) {
   let nextText = configText;
   let changed = false;
   const patchedBindings = [];
 
-  for (const [key, realId] of Object.entries(replacements ?? {})) {
+  const d1Map = isPlainRecord(scoped.d1ByDatabaseName) ? scoped.d1ByDatabaseName : {};
+  for (const [dbName, realId] of Object.entries(d1Map)) {
     if (typeof realId !== 'string' || realId.trim().length === 0 || isPlaceholderResourceId(realId)) {
       continue;
     }
-    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const uuidPattern = new RegExp(`("${escapedKey}"\\s*:\\s*")(${PLACEHOLDER_UUID}|placeholder-[^"]*|REPLACE_WITH_[^"]*)(")`, 'g');
-    nextText = nextText.replace(uuidPattern, (_match, prefix, _oldId, suffix) => {
+    const res = patchObjectBlockField(nextText, 'database_name', dbName, 'database_id', realId);
+    if (res.changed) {
+      nextText = res.text;
       changed = true;
-      patchedBindings.push(key);
-      return `${prefix}${realId}${suffix}`;
-    });
+      patchedBindings.push(`d1:${dbName}`);
+    }
+  }
+
+  const kvMap = isPlainRecord(scoped.kvByBinding) ? scoped.kvByBinding : {};
+  for (const [bindingName, realId] of Object.entries(kvMap)) {
+    if (typeof realId !== 'string' || realId.trim().length === 0 || isPlaceholderResourceId(realId)) {
+      continue;
+    }
+    const res = patchObjectBlockField(nextText, 'binding', bindingName, 'id', realId);
+    if (res.changed) {
+      nextText = res.text;
+      changed = true;
+      patchedBindings.push(`kv:${bindingName}`);
+    }
   }
 
   return { text: nextText, changed, patchedBindings };
@@ -397,7 +487,7 @@ export function applyWorkerDeploy(plan, options = {}) {
     writeFileSync(plan.localConfigPath, readFileSync(plan.templatePath, 'utf8'), 'utf8');
   }
 
-  const replacements = {};
+  const d1ByDatabaseName = {};
   if (plan.resources.d1.length > 0) {
     const existingDbs = runWranglerJson(plan.workerDir, ['d1', 'list']);
     for (const db of plan.resources.d1) {
@@ -407,7 +497,23 @@ export function applyWorkerDeploy(plan, options = {}) {
       }
       const realId = match?.database_id ?? match?.uuid ?? match?.id;
       if (typeof realId === 'string' && realId.length > 0) {
-        replacements.database_id = realId;
+        d1ByDatabaseName[db.databaseName] = realId;
+      }
+    }
+  }
+
+  const kvByBinding = {};
+  if (plan.resources.kv.length > 0) {
+    const existingKv = runWranglerJson(plan.workerDir, ['kv', 'namespace', 'list']);
+    for (const ns of plan.resources.kv) {
+      const title = `${plan.workerName}-${ns.binding}`;
+      let match = Array.isArray(existingKv) ? existingKv.find((item) => item?.title === title) : null;
+      if (!match) {
+        match = runWranglerJson(plan.workerDir, ['kv', 'namespace', 'create', title]);
+      }
+      const realId = match?.id;
+      if (typeof realId === 'string' && realId.length > 0) {
+        kvByBinding[ns.binding] = realId;
       }
     }
   }
@@ -426,7 +532,7 @@ export function applyWorkerDeploy(plan, options = {}) {
   }
 
   const currentCfgText = readFileSync(plan.localConfigPath, 'utf8');
-  const patched = patchWranglerPlaceholderIds(currentCfgText, replacements);
+  const patched = patchWranglerPlaceholderIds(currentCfgText, { d1ByDatabaseName, kvByBinding });
   if (patched.changed) {
     writeFileSync(plan.localConfigPath, patched.text, 'utf8');
   }
