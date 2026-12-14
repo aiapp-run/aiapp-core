@@ -2659,7 +2659,7 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
           COMFYUI_OAUTH_CLIENT_SOURCES: 'domon-comfyui',
           COMFYUI_OAUTH_CALLBACKS: 'https://staging-comfyui.aiapp.run/auth/callback',
           DOMON_SITE_PUBLIC_BASE_URL: 'https://staging-domon.aiapp.run',
-          DOMON_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
+          AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
         },
       },
       gitcell: {
@@ -2740,7 +2740,7 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
         },
         requiredVars: {
           GITCELL_APP_URL: 'https://staging-git.aiapp.run',
-          DOMON_ISSUER_ORIGIN: 'https://staging-auth.aiapp.run',
+          AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
           GITCELL_OAUTH_CLIENT_SOURCES: 'domon-git',
           GITCELL_OAUTH_CALLBACKS: 'https://staging-git.aiapp.run/user/oauth2/domon-git/callback',
           GITCELL_LOCAL_DEV: 'false',
@@ -2817,7 +2817,7 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
           ],
         },
         requiredVars: {
-          DOMON_SSO_ISSUER: 'https://staging-auth.aiapp.run',
+          AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
           COMFYUI_SSO_CLIENT_ID: 'comfyui_domon-comfyui',
           COMFYUI_SSO_ALLOW_LOOPBACK_ISSUER: '0',
           COMFYUI_SSO_TIMEOUT_MS: '5000',
@@ -3515,11 +3515,11 @@ export function auditRepoConfigAgainstTopology(args: {
             detail: `ENVIRONMENT must be "staging", got ${fmt(varsObj['ENVIRONMENT'])}`,
           });
         }
-        if (varsObj['DOMON_AUTH_ISSUER'] !== topology.ssoIssuerOrigin) {
+        if (varsObj['AIAPP_AUTH_ISSUER'] !== topology.ssoIssuerOrigin) {
           pushIssue({
             kind: 'oauth-mismatch',
             repoId: args.repoId,
-            detail: `DOMON_AUTH_ISSUER must equal ${topology.ssoIssuerOrigin}, got ${fmt(varsObj['DOMON_AUTH_ISSUER'])}`,
+            detail: `AIAPP_AUTH_ISSUER must equal ${topology.ssoIssuerOrigin}, got ${fmt(varsObj['AIAPP_AUTH_ISSUER'])}`,
           });
         }
       } else if (expectedWorker !== undefined) {
@@ -3539,11 +3539,11 @@ export function auditRepoConfigAgainstTopology(args: {
           detail: `GITCELL_APP_URL must equal ${repo.primaryOrigin}, got ${fmt(varsObj['GITCELL_APP_URL'])}`,
         });
       }
-      if (varsObj['DOMON_ISSUER_ORIGIN'] !== topology.ssoIssuerOrigin) {
+      if (varsObj['AIAPP_AUTH_ISSUER'] !== topology.ssoIssuerOrigin) {
         pushIssue({
           kind: 'oauth-mismatch',
           repoId: args.repoId,
-          detail: `DOMON_ISSUER_ORIGIN must equal ${topology.ssoIssuerOrigin}, got ${fmt(varsObj['DOMON_ISSUER_ORIGIN'])}`,
+          detail: `AIAPP_AUTH_ISSUER must equal ${topology.ssoIssuerOrigin}, got ${fmt(varsObj['AIAPP_AUTH_ISSUER'])}`,
         });
       }
       if (repo.oauth.kind === 'client') {
@@ -3582,11 +3582,11 @@ export function auditRepoConfigAgainstTopology(args: {
       break;
     }
     case 'comfyui': {
-      if (varsObj['DOMON_SSO_ISSUER'] !== topology.ssoIssuerOrigin) {
+      if (varsObj['AIAPP_AUTH_ISSUER'] !== topology.ssoIssuerOrigin) {
         pushIssue({
           kind: 'oauth-mismatch',
           repoId: args.repoId,
-          detail: `DOMON_SSO_ISSUER must equal ${topology.ssoIssuerOrigin}, got ${fmt(varsObj['DOMON_SSO_ISSUER'])}`,
+          detail: `AIAPP_AUTH_ISSUER must equal ${topology.ssoIssuerOrigin}, got ${fmt(varsObj['AIAPP_AUTH_ISSUER'])}`,
         });
       }
       if (repo.oauth.kind === 'client' && varsObj['COMFYUI_SSO_CLIENT_ID'] !== repo.oauth.clientId) {

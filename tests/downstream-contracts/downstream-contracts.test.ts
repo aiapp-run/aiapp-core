@@ -1098,7 +1098,7 @@ test.describe('downstream-contracts: audit-6repo-staging --repos/--fail-on-drift
         },
         vars: {
           GITCELL_APP_URL: 'https://staging-git.aiapp.run',
-          DOMON_ISSUER_ORIGIN: 'https://staging-auth.aiapp.run',
+          AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
           GITCELL_OAUTH_CLIENT_SOURCES: 'domon-git',
           GITCELL_OAUTH_CALLBACKS: 'https://staging-git.aiapp.run/user/oauth2/domon-git/callback',
           GITCELL_LOCAL_DEV: 'false',
@@ -1116,7 +1116,7 @@ test.describe('downstream-contracts: audit-6repo-staging --repos/--fail-on-drift
         ],
         r2_buckets: [{ binding: 'STORAGE', bucket_name: 'aiapp-comfyui-storage-staging' }],
         vars: {
-          DOMON_SSO_ISSUER: 'https://staging-auth.aiapp.run',
+          AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
           COMFYUI_SSO_CLIENT_ID: 'comfyui_domon-comfyui',
           COMFYUI_SSO_ALLOW_LOOPBACK_ISSUER: '0',
           COMFY_QUEUE_ALLOW_INSECURE_HTTP: '0',

@@ -696,7 +696,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
             APP_ID: 'domon-site',
             ENVIRONMENT: 'staging',
             PUBLIC_BASE_URL: 'https://staging-domon.aiapp.run',
-            DOMON_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
+            AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
           },
         },
         expectedWorker: 'domon-site-staging',
@@ -718,7 +718,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
           },
           vars: {
             GITCELL_APP_URL: 'https://staging-git.aiapp.run',
-            DOMON_ISSUER_ORIGIN: 'https://staging-auth.aiapp.run',
+            AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
             GITCELL_OAUTH_CLIENT_SOURCES: 'domon-git',
             GITCELL_OAUTH_CALLBACKS: 'https://staging-git.aiapp.run/user/oauth2/domon-git/callback',
             GITCELL_LOCAL_DEV: 'false',
@@ -737,7 +737,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
           ],
           r2_buckets: [{ binding: 'STORAGE', bucket_name: 'aiapp-comfyui-storage-staging' }],
           vars: {
-            DOMON_SSO_ISSUER: 'https://staging-auth.aiapp.run',
+            AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
             COMFYUI_SSO_CLIENT_ID: 'comfyui_domon-comfyui',
             COMFYUI_SSO_ALLOW_LOOPBACK_ISSUER: '0',
             COMFY_QUEUE_ALLOW_INSECURE_HTTP: '0',
@@ -815,7 +815,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
         durable_objects: { bindings: [] },
         vars: {
           GITCELL_APP_URL: 'http://127.0.0.1:19620',
-          DOMON_ISSUER_ORIGIN: 'http://127.0.0.1:19740',
+          AIAPP_AUTH_ISSUER: 'http://127.0.0.1:19740',
           GITCELL_OAUTH_CALLBACKS: 'http://127.0.0.1:19620/user/oauth2/domon-git/callback',
           GITCELL_LOCAL_DEV: 'true',
         },
@@ -845,7 +845,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
         ],
         r2_buckets: [{ binding: 'STORAGE', bucket_name: 'aiapp-comfyui-storage-staging' }],
         vars: {
-          DOMON_SSO_ISSUER: 'https://staging-auth.aiapp.run',
+          AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
           COMFYUI_SSO_CLIENT_ID: 'comfyui_domon-comfyui',
           COMFYUI_SSO_ALLOW_LOOPBACK_ISSUER: '1',
           COMFY_QUEUE_ALLOW_INSECURE_HTTP: '1',
@@ -1078,7 +1078,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
           APP_ID: 'domon-site',
           ENVIRONMENT: 'local',
           PUBLIC_BASE_URL: 'http://127.0.0.1:19750',
-          DOMON_AUTH_ISSUER: 'http://127.0.0.1:19740',
+          AIAPP_AUTH_ISSUER: 'http://127.0.0.1:19740',
         },
       },
       mode: 'template',
@@ -1092,7 +1092,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
       expect(formatted.some((d) => d.includes('domon-site-staging'))).toBe(true);
       expect(formatted.some((d) => d.includes('https://staging-domon.aiapp.run'))).toBe(true);
       expect(formatted.some((d) => d.includes('ENVIRONMENT'))).toBe(true);
-      expect(formatted.some((d) => d.includes('DOMON_AUTH_ISSUER'))).toBe(true);
+      expect(formatted.some((d) => d.includes('AIAPP_AUTH_ISSUER'))).toBe(true);
     }
 
     const domonSiteInferredWithoutWorkerName = auditRepoConfigAgainstTopology({
@@ -1103,7 +1103,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
           APP_ID: 'domon-site',
           ENVIRONMENT: 'local',
           PUBLIC_BASE_URL: 'http://127.0.0.1:19750',
-          DOMON_AUTH_ISSUER: 'http://127.0.0.1:19740',
+          AIAPP_AUTH_ISSUER: 'http://127.0.0.1:19740',
         },
       },
       mode: 'template',
@@ -1135,7 +1135,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
         },
         vars: {
           GITCELL_APP_URL: 'https://staging-git.aiapp.run',
-          DOMON_ISSUER_ORIGIN: 'https://staging-auth.aiapp.run',
+          AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
           GITCELL_OAUTH_CLIENT_SOURCES: 'wrong-source',
           GITCELL_OAUTH_CALLBACKS: 'https://staging-git.aiapp.run/user/oauth2/domon-git/callback',
           GITCELL_LOCAL_DEV: 'false',
@@ -1259,7 +1259,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
           APP_ID: 'domon-site',
           ENVIRONMENT: 'local',
           PUBLIC_BASE_URL: 'http://127.0.0.1:19750',
-          DOMON_AUTH_ISSUER: 'http://127.0.0.1:19740',
+          AIAPP_AUTH_ISSUER: 'http://127.0.0.1:19740',
         },
       });
       writeRepoFile('aiapp-gitcell', 'wrangler.jsonc', {
@@ -1276,7 +1276,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
         },
         vars: {
           GITCELL_APP_URL: 'http://127.0.0.1:19620',
-          DOMON_ISSUER_ORIGIN: 'http://127.0.0.1:19740',
+          AIAPP_AUTH_ISSUER: 'http://127.0.0.1:19740',
           GITCELL_OAUTH_CLIENT_SOURCES: 'domon-git',
           GITCELL_OAUTH_CALLBACKS: 'http://127.0.0.1:19620/user/oauth2/domon-git/callback',
           GITCELL_LOCAL_DEV: 'false',
@@ -1290,7 +1290,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
         ],
         r2_buckets: [{ binding: 'STORAGE', bucket_name: 'aiapp-comfyui-storage' }],
         vars: {
-          DOMON_SSO_ISSUER: '',
+          AIAPP_AUTH_ISSUER: '',
           COMFYUI_SSO_CLIENT_ID: 'comfyui_domon-comfyui',
           COMFYUI_SSO_ALLOW_LOOPBACK_ISSUER: '0',
           COMFY_QUEUE_ALLOW_INSECURE_HTTP: '0',
@@ -1449,7 +1449,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
             vars: {
               GITCELL_APP_URL: 'http://127.0.0.1:19620',
               CF_GITEA_PINNED_COMMIT: '36069209b551c287900c0c3d4cf19c766af14c57',
-              DOMON_ISSUER_ORIGIN: 'http://127.0.0.1:19740',
+              AIAPP_AUTH_ISSUER: 'http://127.0.0.1:19740',
               GITCELL_OAUTH_CLIENT_SOURCES: 'domon-git',
               GITCELL_OAUTH_CALLBACKS: 'http://127.0.0.1:19620/user/oauth2/domon-git/callback',
               GITCELL_LOCAL_DEV: 'false',
@@ -1479,7 +1479,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
                 vars: {
                   GITCELL_APP_URL: 'https://staging-git.aiapp.run',
                   CF_GITEA_PINNED_COMMIT: '36069209b551c287900c0c3d4cf19c766af14c57',
-                  DOMON_ISSUER_ORIGIN: 'https://staging-auth.aiapp.run',
+                  AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
                   GITCELL_OAUTH_CLIENT_SOURCES: 'domon-git',
                   GITCELL_OAUTH_CALLBACKS:
                     'https://staging-git.aiapp.run/user/oauth2/domon-git/callback',
@@ -1526,7 +1526,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
             ],
             r2_buckets: [{ binding: 'STORAGE', bucket_name: 'aiapp-comfyui-storage' }],
             vars: {
-              DOMON_SSO_ISSUER: '',
+              AIAPP_AUTH_ISSUER: '',
               COMFYUI_SSO_CLIENT_ID: 'comfyui_domon-comfyui',
               COMFYUI_SSO_ALLOW_LOOPBACK_ISSUER: '0',
               COMFYUI_SSO_TIMEOUT_MS: '5000',
@@ -1548,7 +1548,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
                 ],
                 r2_buckets: [{ binding: 'STORAGE', bucket_name: 'aiapp-comfyui-storage-staging' }],
                 vars: {
-                  DOMON_SSO_ISSUER: 'https://staging-auth.aiapp.run',
+                  AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
                   COMFYUI_SSO_CLIENT_ID: 'comfyui_domon-comfyui',
                   COMFYUI_SSO_ALLOW_LOOPBACK_ISSUER: '0',
                   COMFYUI_SSO_TIMEOUT_MS: '5000',
@@ -1738,7 +1738,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
             routes: [{ pattern: 'staging-comfyui.aiapp.run', custom_domain: true }],
             r2_buckets: [{ binding: 'STORAGE', bucket_name: 'aiapp-comfyui-storage-staging' }],
             vars: {
-              DOMON_SSO_ISSUER: 'https://staging-auth.aiapp.run',
+              AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
               COMFYUI_SSO_CLIENT_ID: 'comfyui_domon-comfyui',
               COMFYUI_SSO_ALLOW_LOOPBACK_ISSUER: '0',
               COMFY_QUEUE_ALLOW_INSECURE_HTTP: '0',
@@ -1780,7 +1780,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
             ],
             r2_buckets: [{ binding: 'STORAGE', bucket_name: 'aiapp-comfyui-storage-staging' }],
             vars: {
-              DOMON_SSO_ISSUER: 'https://staging-auth.aiapp.run',
+              AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
               COMFYUI_SSO_CLIENT_ID: 'comfyui_domon-comfyui',
               COMFYUI_SSO_ALLOW_LOOPBACK_ISSUER: '0',
               COMFY_QUEUE_ALLOW_INSECURE_HTTP: '0',
