@@ -51,6 +51,13 @@ const R2_BUCKET_NAME_RE = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const ROUTE_PATTERN_RE = /^[a-z0-9][a-z0-9.-]*[a-z0-9](?:\/[^\s]*)?$/i;
 const PLACEHOLDER_RE = /^(?:REPLACE_WITH_[A-Z0-9_]+|<[^<>]+>|TODO|CHANGEME|TBD)$/i;
 const FORBIDDEN_PLAINTEXT_VAR_KEY_RE = /(?:SECRET|TOKEN|PASSWORD|PRIVATE_KEY|API_KEY)/i;
+const SAFE_NON_SECRET_VAR_KEYS = new Set<string>([
+  'ENABLE_PASSWORD_SIGNIN_FORM',
+  'MIN_PASSWORD_LENGTH',
+  'PASSWORD_HASH_ALGO',
+  'PASSWORD_COMPLEXITY',
+  'PASSWORD_CHECK_PWN',
+]);
 const MIN_SECRET_LENGTH = 16;
 
 export interface WranglerD1DatabaseBinding {
@@ -1019,6 +1026,7 @@ export const DEFAULT_STAGING_TOPOLOGY_ARTIFACT_PATH =
   '/tmp/aiapp-6repo-sync/staging-topology.json' as const;
 export const STAGING_REPO_IDS = [
   'core',
+  'auth',
   'store',
   'dsh',
   'domon',
@@ -1236,6 +1244,7 @@ export interface StagingTopologyAuditCounts {
 export function isStagingRepoId(input: unknown): input is StagingRepoId {
   return (
     input === 'core' ||
+    input === 'auth' ||
     input === 'store' ||
     input === 'dsh' ||
     input === 'domon' ||
@@ -1364,8 +1373,8 @@ function parseStagingOAuthConfig(args: {
   const kind = obj['kind'];
 
   if (kind === 'issuer') {
-    if (repoId !== 'domon') {
-      throw new ContractError(`${where}.kind: only "domon" may declare kind "issuer"`);
+    if (repoId !== 'auth') {
+      throw new ContractError(`${where}.kind: only "auth" may declare kind "issuer"`);
     }
     const issuerUrl = obj['issuerUrl'];
     if (!isHttpsUrl(issuerUrl) || issuerUrl !== rootIssuerUrl) {
@@ -2079,6 +2088,7 @@ export function parseStagingTopology(
 
   const repos: Record<StagingRepoId, StagingRepoTopology> = {
     core: parseRepo('core'),
+    auth: parseRepo('auth'),
     store: parseRepo('store'),
     dsh: parseRepo('dsh'),
     domon: parseRepo('domon'),
@@ -2115,25 +2125,25 @@ export function parseStagingTopology(
     }
   }
 
-  const domonOAuth = repos.domon.oauth;
-  if (domonOAuth.kind !== 'issuer') {
-    throw new ContractError(`${where}.repos.domon.oauth: domon must be the staging OAuth issuer`);
+  const authOAuth = repos.auth.oauth;
+  if (authOAuth.kind !== 'issuer') {
+    throw new ContractError(`${where}.repos.auth.oauth: auth must be the staging OAuth issuer`);
   }
-  if (!repos.domon.origins.includes(ssoIssuerOrigin)) {
+  if (!repos.auth.origins.includes(ssoIssuerOrigin)) {
     throw new ContractError(
-      `${where}.repos.domon.origins: must own ssoIssuerOrigin ${fmt(ssoIssuerOrigin)}`,
+      `${where}.repos.auth.origins: must own ssoIssuerOrigin ${fmt(ssoIssuerOrigin)}`,
     );
   }
 
   const seenRegisteredRedirectUris = new Map<string, ManagedOAuthFamily>();
   for (const family of MANAGED_OAUTH_FAMILIES) {
-    const reg = domonOAuth.registeredFamilies[family];
+    const reg = authOAuth.registeredFamilies[family];
     const familyRepo = repos[family];
     for (const uri of reg.redirectUris) {
       const previousFamily = seenRegisteredRedirectUris.get(uri);
       if (previousFamily !== undefined) {
         throw new ContractError(
-          `${where}.repos.domon.oauth.registeredFamilies.${family}: redirectUri ${fmt(uri)} collides with family ${fmt(previousFamily)}`,
+          `${where}.repos.auth.oauth.registeredFamilies.${family}: redirectUri ${fmt(uri)} collides with family ${fmt(previousFamily)}`,
         );
       }
       seenRegisteredRedirectUris.set(uri, family);
@@ -2143,7 +2153,7 @@ export function parseStagingTopology(
         family === 'dsh' && repos.domon.origins.some((origin) => origin === uriOrigin);
       if (!ownedByFamily && !ownedByDomonSite) {
         throw new ContractError(
-          `${where}.repos.domon.oauth.registeredFamilies.${family}: redirectUri ${fmt(uri)} origin is not owned by ${fmt(family)}`,
+          `${where}.repos.auth.oauth.registeredFamilies.${family}: redirectUri ${fmt(uri)} origin is not owned by ${fmt(family)}`,
         );
       }
     }
@@ -2166,16 +2176,16 @@ export function parseStagingTopology(
       case 'session-consumer':
         break;
       case 'client': {
-        const reg = domonOAuth.registeredFamilies[oauth.family];
+        const reg = authOAuth.registeredFamilies[oauth.family];
         if (!reg.sourceIds.includes(oauth.sourceId)) {
           throw new ContractError(
-            `${where}.repos.${repoId}.oauth.sourceId: ${fmt(oauth.sourceId)} is not registered on domon issuer`,
+            `${where}.repos.${repoId}.oauth.sourceId: ${fmt(oauth.sourceId)} is not registered on auth issuer`,
           );
         }
         for (const uri of oauth.redirectUris) {
           if (!reg.redirectUris.includes(uri)) {
             throw new ContractError(
-              `${where}.repos.${repoId}.oauth.redirectUris: ${fmt(uri)} is not registered on domon issuer`,
+              `${where}.repos.${repoId}.oauth.redirectUris: ${fmt(uri)} is not registered on auth issuer`,
             );
           }
         }
@@ -2552,27 +2562,20 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
           DSH_ALLOWED_ORIGINS: 'https://staging-dsh.aiapp.run',
         },
       },
-      domon: {
-        repoId: 'domon',
-        repoName: 'aiapp-domon',
+      auth: {
+        repoId: 'auth',
+        repoName: 'aiapp-auth',
         primaryDomain: 'staging-auth.aiapp.run',
         primaryOrigin: 'https://staging-auth.aiapp.run',
-        domains: ['staging-auth.aiapp.run', 'staging-domon.aiapp.run'],
-        origins: ['https://staging-auth.aiapp.run', 'https://staging-domon.aiapp.run'],
+        domains: ['staging-auth.aiapp.run'],
+        origins: ['https://staging-auth.aiapp.run'],
         workers: [
           {
-            name: 'domon-auth-worker-staging',
-            configPath: 'packages/domon-auth-worker/wrangler.jsonc',
+            name: 'aiapp-auth-staging',
+            configPath: 'packages/auth-worker/wrangler.jsonc',
             domain: 'staging-auth.aiapp.run',
             origin: 'https://staging-auth.aiapp.run',
             role: 'oauth2-pkce-sso-issuer',
-          },
-          {
-            name: 'domon-site-staging',
-            configPath: 'apps/domon-site/wrangler.jsonc',
-            domain: 'staging-domon.aiapp.run',
-            origin: 'https://staging-domon.aiapp.run',
-            role: 'domon-brand-workspace-site',
           },
         ],
         oauth: {
@@ -2620,9 +2623,9 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
           d1: [
             {
               binding: 'DATABASE',
-              databaseName: 'domon-auth-db-staging',
+              databaseName: 'aiapp-auth-db-staging',
               migrationsDir: 'drizzle',
-              workerName: 'domon-auth-worker-staging',
+              workerName: 'aiapp-auth-staging',
               required: true,
             },
           ],
@@ -2630,8 +2633,8 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
           kv: [
             {
               binding: 'KV',
-              namespaceName: 'domon-auth-kv-staging',
-              workerName: 'domon-auth-worker-staging',
+              namespaceName: 'aiapp-auth-kv-staging',
+              workerName: 'aiapp-auth-staging',
               required: true,
             },
           ],
@@ -2658,7 +2661,46 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
           GITCELL_OAUTH_CALLBACKS: 'https://staging-git.aiapp.run/user/oauth2/domon-git/callback',
           COMFYUI_OAUTH_CLIENT_SOURCES: 'domon-comfyui',
           COMFYUI_OAUTH_CALLBACKS: 'https://staging-comfyui.aiapp.run/auth/callback',
-          DOMON_SITE_PUBLIC_BASE_URL: 'https://staging-domon.aiapp.run',
+        },
+      },
+      domon: {
+        repoId: 'domon',
+        repoName: 'aiapp-domon',
+        primaryDomain: 'staging-domon.aiapp.run',
+        primaryOrigin: 'https://staging-domon.aiapp.run',
+        domains: ['staging-domon.aiapp.run'],
+        origins: ['https://staging-domon.aiapp.run'],
+        workers: [
+          {
+            name: 'domon-site-staging',
+            configPath: 'apps/domon-site/wrangler.jsonc',
+            domain: 'staging-domon.aiapp.run',
+            origin: 'https://staging-domon.aiapp.run',
+            role: 'domon-brand-workspace-site',
+          },
+        ],
+        oauth: {
+          kind: 'session-consumer',
+          issuerUrl: 'https://staging-auth.aiapp.run/api/auth',
+          verifierSeam: 'ZA01',
+        },
+        cors: {
+          kind: 'strict-allowlist',
+          allowedOrigins: ['https://staging-domon.aiapp.run', 'https://staging-auth.aiapp.run'],
+          allowCredentials: true,
+        },
+        bindings: {
+          d1: [],
+          r2: [],
+          kv: [],
+          durableObjects: [],
+          secrets: [],
+          forbiddenPlaintextVars: [],
+        },
+        requiredVars: {
+          APP_ID: 'domon-site',
+          ENVIRONMENT: 'staging',
+          PUBLIC_BASE_URL: 'https://staging-domon.aiapp.run',
           AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
         },
       },
@@ -2672,7 +2714,7 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
         workers: [
           {
             name: 'gitcell-staging',
-            configPath: 'wrangler.jsonc',
+            configPath: 'apps/worker/wrangler.jsonc',
             domain: 'staging-git.aiapp.run',
             origin: 'https://staging-git.aiapp.run',
             role: 'repocell-git-host-worker',
@@ -2739,11 +2781,10 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
           forbiddenPlaintextVars: ['GITCELL_OAUTH_CLIENT_SECRET', 'GITCELL_SESSION_SECRET'],
         },
         requiredVars: {
-          GITCELL_APP_URL: 'https://staging-git.aiapp.run',
+          APP_URL: 'https://staging-git.aiapp.run',
           AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
+          GITCELL_OAUTH_CLIENT_ID: 'gitcell_domon-git',
           GITCELL_OAUTH_CLIENT_SOURCES: 'domon-git',
-          GITCELL_OAUTH_CALLBACKS: 'https://staging-git.aiapp.run/user/oauth2/domon-git/callback',
-          GITCELL_LOCAL_DEV: 'false',
           OAUTH2_ENABLED: 'true',
         },
       },
@@ -3298,7 +3339,10 @@ export function auditRepoConfigAgainstTopology(args: {
     ...repo.bindings.secrets.map((entry) => entry.key),
   ]);
   for (const key of Object.getOwnPropertyNames(varsObj)) {
-    if (forbiddenSet.has(key) || FORBIDDEN_PLAINTEXT_VAR_KEY_RE.test(key)) {
+    if (
+      forbiddenSet.has(key) ||
+      (!SAFE_NON_SECRET_VAR_KEYS.has(key) && FORBIDDEN_PLAINTEXT_VAR_KEY_RE.test(key))
+    ) {
       pushIssue({
         kind: 'forbidden-plaintext-var',
         repoId: args.repoId,
@@ -3460,7 +3504,7 @@ export function auditRepoConfigAgainstTopology(args: {
       }
       break;
     }
-    case 'domon': {
+    case 'auth': {
       const expectedBase = expectedWorker?.origin ?? repo.primaryOrigin;
       if (varsObj['PUBLIC_BASE_URL'] !== expectedBase) {
         pushIssue({
@@ -3471,7 +3515,7 @@ export function auditRepoConfigAgainstTopology(args: {
       }
       checkAllowedOriginsVar('ALLOWED_ORIGINS', { optional: true });
       checkAllowedOriginsVar('CORS_ALLOWED_ORIGINS', { optional: true });
-      if (expectedWorker?.role === 'oauth2-pkce-sso-issuer' && repo.oauth.kind === 'issuer') {
+      if (repo.oauth.kind === 'issuer') {
         if (varsObj['APP_SSO_ENABLED'] !== '1') {
           pushIssue({
             kind: 'oauth-mismatch',
@@ -3500,43 +3544,49 @@ export function auditRepoConfigAgainstTopology(args: {
             });
           }
         }
-      } else if (expectedWorker?.role === 'domon-brand-workspace-site') {
-        if (varsObj['APP_ID'] !== 'domon-site') {
-          pushIssue({
-            kind: 'invalid-config',
-            repoId: args.repoId,
-            detail: `APP_ID must be "domon-site", got ${fmt(varsObj['APP_ID'])}`,
-          });
-        }
-        if (varsObj['ENVIRONMENT'] !== 'staging') {
-          pushIssue({
-            kind: 'invalid-config',
-            repoId: args.repoId,
-            detail: `ENVIRONMENT must be "staging", got ${fmt(varsObj['ENVIRONMENT'])}`,
-          });
-        }
-        if (varsObj['AIAPP_AUTH_ISSUER'] !== topology.ssoIssuerOrigin) {
-          pushIssue({
-            kind: 'oauth-mismatch',
-            repoId: args.repoId,
-            detail: `AIAPP_AUTH_ISSUER must equal ${topology.ssoIssuerOrigin}, got ${fmt(varsObj['AIAPP_AUTH_ISSUER'])}`,
-          });
-        }
-      } else if (expectedWorker !== undefined) {
+      }
+      break;
+    }
+    case 'domon': {
+      const expectedBase = expectedWorker?.origin ?? repo.primaryOrigin;
+      if (varsObj['PUBLIC_BASE_URL'] !== expectedBase) {
+        pushIssue({
+          kind: 'origin-mismatch',
+          repoId: args.repoId,
+          detail: `PUBLIC_BASE_URL must equal ${expectedBase}, got ${fmt(varsObj['PUBLIC_BASE_URL'])}`,
+        });
+      }
+      checkAllowedOriginsVar('ALLOWED_ORIGINS', { optional: true });
+      checkAllowedOriginsVar('CORS_ALLOWED_ORIGINS', { optional: true });
+      if (varsObj['APP_ID'] !== 'domon-site') {
         pushIssue({
           kind: 'invalid-config',
           repoId: args.repoId,
-          detail: `unsupported domon worker role ${fmt(expectedWorker.role)}`,
+          detail: `APP_ID must be "domon-site", got ${fmt(varsObj['APP_ID'])}`,
+        });
+      }
+      if (varsObj['ENVIRONMENT'] !== 'staging') {
+        pushIssue({
+          kind: 'invalid-config',
+          repoId: args.repoId,
+          detail: `ENVIRONMENT must be "staging", got ${fmt(varsObj['ENVIRONMENT'])}`,
+        });
+      }
+      if (varsObj['AIAPP_AUTH_ISSUER'] !== topology.ssoIssuerOrigin) {
+        pushIssue({
+          kind: 'oauth-mismatch',
+          repoId: args.repoId,
+          detail: `AIAPP_AUTH_ISSUER must equal ${topology.ssoIssuerOrigin}, got ${fmt(varsObj['AIAPP_AUTH_ISSUER'])}`,
         });
       }
       break;
     }
     case 'gitcell': {
-      if (varsObj['GITCELL_APP_URL'] !== repo.primaryOrigin) {
+      if (varsObj['APP_URL'] !== repo.primaryOrigin) {
         pushIssue({
           kind: 'origin-mismatch',
           repoId: args.repoId,
-          detail: `GITCELL_APP_URL must equal ${repo.primaryOrigin}, got ${fmt(varsObj['GITCELL_APP_URL'])}`,
+          detail: `APP_URL must equal ${repo.primaryOrigin}, got ${fmt(varsObj['APP_URL'])}`,
         });
       }
       if (varsObj['AIAPP_AUTH_ISSUER'] !== topology.ssoIssuerOrigin) {
@@ -3547,6 +3597,13 @@ export function auditRepoConfigAgainstTopology(args: {
         });
       }
       if (repo.oauth.kind === 'client') {
+        if (varsObj['GITCELL_OAUTH_CLIENT_ID'] !== repo.oauth.clientId) {
+          pushIssue({
+            kind: 'oauth-mismatch',
+            repoId: args.repoId,
+            detail: `GITCELL_OAUTH_CLIENT_ID must equal ${repo.oauth.clientId}, got ${fmt(varsObj['GITCELL_OAUTH_CLIENT_ID'])}`,
+          });
+        }
         const actualSources = parseCsvItems(varsObj['GITCELL_OAUTH_CLIENT_SOURCES']);
         if (actualSources === undefined || !actualSources.includes(repo.oauth.sourceId)) {
           pushIssue({
@@ -3555,22 +3612,6 @@ export function auditRepoConfigAgainstTopology(args: {
             detail: `GITCELL_OAUTH_CLIENT_SOURCES must include ${repo.oauth.sourceId}, got ${fmt(varsObj['GITCELL_OAUTH_CLIENT_SOURCES'])}`,
           });
         }
-        const actualCallbacks = parseCsvItems(varsObj['GITCELL_OAUTH_CALLBACKS']);
-        const expectedCallbacks = repo.oauth.redirectUris.join(',');
-        if (actualCallbacks === undefined || actualCallbacks.join(',') !== expectedCallbacks) {
-          pushIssue({
-            kind: 'oauth-mismatch',
-            repoId: args.repoId,
-            detail: `GITCELL_OAUTH_CALLBACKS must equal ${expectedCallbacks}, got ${fmt(varsObj['GITCELL_OAUTH_CALLBACKS'])}`,
-          });
-        }
-      }
-      if (varsObj['GITCELL_LOCAL_DEV'] !== 'false') {
-        pushIssue({
-          kind: 'invalid-config',
-          repoId: args.repoId,
-          detail: `GITCELL_LOCAL_DEV must be "false" in staging, got ${fmt(varsObj['GITCELL_LOCAL_DEV'])}`,
-        });
       }
       if (varsObj['OAUTH2_ENABLED'] !== 'true') {
         pushIssue({

@@ -34,10 +34,10 @@ export const ACCOUNT_ID_PLACEHOLDER = 'REPLACE_WITH_STAGING_ACCOUNT_ID';
 export const D1_DATABASE_ID_PLACEHOLDER = 'REPLACE_WITH_STAGING_D1_DATABASE_ID';
 export const KV_NAMESPACE_ID_PLACEHOLDER = 'REPLACE_WITH_STAGING_KV_NAMESPACE_ID';
 
-const ENV_STAGING_REPOS = new Set(['gitcell', 'comfyui']);
+const ENV_STAGING_REPOS = new Set(['auth', 'gitcell', 'comfyui']);
 
 export const STAGING_DEPLOY_ORDER_STEPS = Object.freeze([
-  Object.freeze({ order: 1, workerNames: Object.freeze(['domon-auth-worker-staging']) }),
+  Object.freeze({ order: 1, workerNames: Object.freeze(['aiapp-auth-staging']) }),
   Object.freeze({ order: 2, workerNames: Object.freeze(['aiapp-core-staging']) }),
   Object.freeze({ order: 3, workerNames: Object.freeze(['aiapp-store-worker-staging']) }),
   Object.freeze({

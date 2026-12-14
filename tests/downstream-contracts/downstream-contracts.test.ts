@@ -1080,7 +1080,7 @@ test.describe('downstream-contracts: audit-6repo-staging --repos/--fail-on-drift
         'config/wrangler-staging.jsonc',
         parseJsonc(readFileSync(coreStagingConfigPath, 'utf8'), coreStagingConfigPath),
       );
-      writeRepoFile('aiapp-gitcell', 'wrangler.jsonc', {
+      writeRepoFile('aiapp-gitcell', 'apps/worker/wrangler.jsonc', {
         name: 'gitcell-staging',
         d1_databases: [
           {
@@ -1097,11 +1097,10 @@ test.describe('downstream-contracts: audit-6repo-staging --repos/--fail-on-drift
           ],
         },
         vars: {
-          GITCELL_APP_URL: 'https://staging-git.aiapp.run',
+          APP_URL: 'https://staging-git.aiapp.run',
           AIAPP_AUTH_ISSUER: 'https://staging-auth.aiapp.run',
+          GITCELL_OAUTH_CLIENT_ID: 'gitcell_domon-git',
           GITCELL_OAUTH_CLIENT_SOURCES: 'domon-git',
-          GITCELL_OAUTH_CALLBACKS: 'https://staging-git.aiapp.run/user/oauth2/domon-git/callback',
-          GITCELL_LOCAL_DEV: 'false',
           OAUTH2_ENABLED: 'true',
         },
       });
@@ -1122,8 +1121,8 @@ test.describe('downstream-contracts: audit-6repo-staging --repos/--fail-on-drift
           COMFY_QUEUE_ALLOW_INSECURE_HTTP: '0',
         },
       });
-      writeRepoFile('aiapp-domon', 'packages/domon-auth-worker/wrangler.jsonc', {
-        name: 'domon-auth-worker',
+      writeRepoFile('aiapp-auth', 'packages/auth-worker/wrangler.jsonc', {
+        name: 'aiapp-auth',
         vars: { PUBLIC_BASE_URL: 'http://127.0.0.1:19740' },
       });
 

@@ -50,6 +50,7 @@ function resolveWorktreeMainRepo(rootDir) {
 
 function hasSiblingRepos(dir) {
   return (
+    existsSync(path.join(dir, 'aiapp-auth')) ||
     existsSync(path.join(dir, 'aiapp-store')) ||
     existsSync(path.join(dir, 'aiapp-dsh')) ||
     existsSync(path.join(dir, 'aiapp-domon')) ||
@@ -240,8 +241,13 @@ export function auditSixRepoStaging(options = {}) {
 
     for (const worker of repo.workers) {
       const absConfigPath = path.join(repoDir, worker.configPath);
+      const exampleConfigPath = `${absConfigPath}.example`;
+      const effectiveConfigPath =
+        !existsSync(absConfigPath) && mode === 'template' && existsSync(exampleConfigPath)
+          ? exampleConfigPath
+          : absConfigPath;
       let verdict;
-      if (!existsSync(absConfigPath)) {
+      if (!existsSync(effectiveConfigPath)) {
         verdict = {
           kind: 'drifted',
           repoId,
@@ -257,8 +263,8 @@ export function auditSixRepoStaging(options = {}) {
         };
       } else {
         try {
-          const rawText = readFileSync(absConfigPath, 'utf8');
-          const parsedConfig = parseJsonc(rawText, absConfigPath);
+          const rawText = readFileSync(effectiveConfigPath, 'utf8');
+          const parsedConfig = parseJsonc(rawText, effectiveConfigPath);
           verdict = auditRepoConfigAgainstTopology({
             repoId,
             workerName: worker.name,

@@ -162,9 +162,9 @@ export function mapUrlToOrigin(urlString, originByDomain) {
 
 export function deriveDiscoveryTarget(topology) {
   const expectedIssuer = topology.ssoIssuerUrl;
-  const domon = topology.repos.domon;
-  if (domon.oauth.kind === 'issuer') {
-    return { url: domon.oauth.discoveryUrl, expectedIssuer };
+  const auth = topology.repos.auth;
+  if (auth.oauth.kind === 'issuer') {
+    return { url: auth.oauth.discoveryUrl, expectedIssuer };
   }
   const issuerPath = new URL(expectedIssuer).pathname;
   return {

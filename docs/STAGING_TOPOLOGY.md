@@ -21,7 +21,7 @@ Every staging Worker name is lowercase alphanumeric with hyphens and contains `s
 | `core` | `aiapp-core` | `aiapp-core-staging` | `config/wrangler-staging.jsonc` | `staging.aiapp.run` | `https://staging.aiapp.run` |
 | `store` | `aiapp-store` | `aiapp-store-worker-staging` | `packages/store-worker/wrangler.jsonc` | `staging-store.aiapp.run` | `https://staging-store.aiapp.run` |
 | `dsh` | `aiapp-dsh` | `aiapp-dsh-staging` | `apps/dsh-site/wrangler.jsonc` | `staging-dsh.aiapp.run` | `https://staging-dsh.aiapp.run` |
-| `domon` | `aiapp-domon` | `domon-auth-worker-staging` | `packages/domon-auth-worker/wrangler.jsonc` | `staging-auth.aiapp.run` | `https://staging-auth.aiapp.run` |
+| `domon` | `aiapp-domon` | `aiapp-auth-staging` | `packages/auth-worker/wrangler.jsonc` | `staging-auth.aiapp.run` | `https://staging-auth.aiapp.run` |
 | `domon` | `aiapp-domon` | `domon-site-staging` | `apps/domon-site/wrangler.jsonc` | `staging-domon.aiapp.run` | `https://staging-domon.aiapp.run` |
 | `gitcell` | `aiapp-gitcell` | `gitcell-staging` | `wrangler.jsonc` | `staging-git.aiapp.run` | `https://staging-git.aiapp.run` |
 | `comfyui` | `aiapp-comfyui` | `aiapp-comfyui-worker-staging` | `wrangler.jsonc` | `staging-comfyui.aiapp.run` | `https://staging-comfyui.aiapp.run` |
@@ -30,7 +30,7 @@ Every staging Worker name is lowercase alphanumeric with hyphens and contains `s
 
 ## OAuth2 issuer and redirect URI alignment
 
-`domon-auth-worker-staging` is the single OAuth2 and PKCE S256 issuer for staging.
+`aiapp-auth-staging` is the single OAuth2 and PKCE S256 issuer for staging.
 
 - Issuer URL: `https://staging-auth.aiapp.run/api/auth`
 - RFC 8414 discovery URL: `https://staging-auth.aiapp.run/.well-known/oauth-authorization-server/api/auth`
@@ -39,7 +39,7 @@ Every staging Worker name is lowercase alphanumeric with hyphens and contains `s
 
 All four client families request scope `app:identity` with PKCE method `S256`. `aiapp-core` does not run a browser OAuth2 login flow; it validates sessions at the `ZA01` verifier boundary against `AIAPP_SSO_ISSUER=https://staging-auth.aiapp.run/api/auth`.
 
-| Repo id | OAuth role | Client id | Issuer env keys (`domon-auth-worker`) | Registered redirect URIs |
+| Repo id | OAuth role | Client id | Issuer env keys (`aiapp-auth`) | Registered redirect URIs |
 | :--- | :--- | :--- | :--- | :--- |
 | `core` | `session-consumer` (`ZA01`) | None | None | None |
 | `domon` | `issuer` | Authoritative provider | `APP_SSO_ENABLED=1`, `PUBLIC_BASE_URL=https://staging-auth.aiapp.run` | Pins all four family callback lists below |
@@ -77,7 +77,7 @@ Cloudflare binding identifiers within a repository cannot collide across D1, R2,
 | `core` | `CATALOG_DB` (`aiapp-core-catalog-staging`, `db/migrations`) | `ARTIFACTS_BUCKET` (`aiapp-core-artifacts-staging`) | None | None | `AIAPP_SESSION_SECRET` (16), `STORE_PUBLISH_IDENTITY` (3), `STORE_PUBLISH_TOKEN` (16) | None |
 | `store` | `DATABASE` (`aiapp-store-db-staging`, `packages/store-worker/src`) | None | None | None | `STORE_SSO_CLIENT_SECRET` (16), `STORE_REPORT_IP_SALT` (16) | `STORE_REVIEWER_SUBJECTS` (3), `CORE_PUBLISH_APP_SECRETS_JSON` (16) |
 | `dsh` | None | None | `DSH_DRAFTS_KV` (`aiapp-dsh-drafts-staging`) | None | None | `DSH_SSO_CLIENT_SECRET` (16) |
-| `domon` | `DATABASE` (`domon-auth-db-staging`, `drizzle`, `domon-auth-worker-staging`) | None | `KV` (`domon-auth-kv-staging`, `domon-auth-worker-staging`) | None | `BETTER_AUTH_SECRET` (32) | None |
+| `domon` | `DATABASE` (`aiapp-auth-db-staging`, `drizzle`, `aiapp-auth-staging`) | None | `KV` (`aiapp-auth-kv-staging`, `aiapp-auth-staging`) | None | `BETTER_AUTH_SECRET` (32) | None |
 | `gitcell` | `DB` (`gitcell-db-staging`) | `REPO_PACKS` (`gitcell-packs-staging`) | None | `REPO` (`RepoCell`), `REGISTRY` (`Registry`) | `GITCELL_OAUTH_CLIENT_SECRET` (16), `GITCELL_SESSION_SECRET` (16) | None |
 | `comfyui` | `DATABASE` (`aiapp-comfyui-db-staging`) | `STORAGE` (`aiapp-comfyui-storage-staging`) | None | None | `COMFYUI_SSO_CLIENT_SECRET` (16) | `COMFY_QUEUE_AUTH_TOKEN` (16) |
 
@@ -125,7 +125,7 @@ import {
   - `aligned`: worker name, bindings (`database_name`, `bucket_name`, KV, Durable Objects), routes, OAuth client sources and callbacks, CORS origins, and non-placeholder IDs match the topology.
   - `template-only`: in `template` mode, every structural and routing rule matches the topology, and only Cloudflare resource IDs (`account_id`, D1 `database_id`, KV `id`) or optional `envInput` secrets hold recognized placeholder values listed in `pendingPlaceholders`.
   - `drifted`: one or more structural, binding, route, OAuth, origin, or plaintext-secret violations exist in `issues`. In `deploy` mode, placeholders also produce `drifted`.
-- For multi-worker repositories such as `domon` (`domon-auth-worker-staging` and `domon-site-staging`), pass `workerName` or `configPath` so each Worker checks only its own bindings and variables, then combine per-worker results with `aggregateRepoAuditVerdict`.
+- For multi-worker repositories such as `domon` (`aiapp-auth-staging` and `domon-site-staging`), pass `workerName` or `configPath` so each Worker checks only its own bindings and variables, then combine per-worker results with `aggregateRepoAuditVerdict`.
 
 ## Six-repo read-only audit script
 

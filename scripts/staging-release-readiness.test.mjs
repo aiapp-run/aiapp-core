@@ -20,7 +20,7 @@ const readiness = await import(
   pathToFileURL(path.join(REPO_ROOT, 'scripts', 'staging-release-readiness.mjs')).href
 );
 
-const ALL_REPO_IDS = ['core', 'store', 'dsh', 'domon', 'gitcell', 'comfyui'];
+const ALL_REPO_IDS = ['core', 'auth', 'store', 'dsh', 'domon', 'gitcell', 'comfyui'];
 
 function makeTempRoot(t, prefix) {
   const dir = mkdtempSync(path.join(tmpdir(), prefix));
@@ -89,7 +89,7 @@ test('deployment order follows the documented dependency contract', () => {
   assert.deepEqual(
     steps.flatMap((step) => step.workers.map((worker) => worker.workerName)),
     [
-      'domon-auth-worker-staging',
+      'aiapp-auth-staging',
       'aiapp-core-staging',
       'aiapp-store-worker-staging',
       'domon-site-staging',
@@ -100,11 +100,11 @@ test('deployment order follows the documented dependency contract', () => {
   );
 
   const [authStep] = steps[0].workers;
-  assert.equal(authStep.repoId, 'domon');
+  assert.equal(authStep.repoId, 'auth');
   assert.equal(authStep.accountIdPlaceholder, 'REPLACE_WITH_STAGING_ACCOUNT_ID');
   assert.deepEqual(
     authStep.d1.map((entry) => entry.databaseName),
-    ['domon-auth-db-staging'],
+    ['aiapp-auth-db-staging'],
   );
   assert.deepEqual(
     authStep.d1.map((entry) => entry.idPlaceholder),
@@ -112,7 +112,7 @@ test('deployment order follows the documented dependency contract', () => {
   );
   assert.deepEqual(
     authStep.kv.map((entry) => entry.namespaceName),
-    ['domon-auth-kv-staging'],
+    ['aiapp-auth-kv-staging'],
   );
   assert.deepEqual(
     authStep.secrets.map((secret) => secret.key),

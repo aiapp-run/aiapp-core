@@ -25,10 +25,10 @@ pnpm exec playwright test tests/staging-config/
 
 ### Stage 2: `domon` (`aiapp-domon`)
 
-Deploy `aiapp-domon` second because `domon-auth-worker-staging` (`https://staging-auth.aiapp.run`) is the single OAuth2 and PKCE S256 issuer for `core`, `store`, `dsh`, `gitcell`, and `comfyui`.
+Deploy `aiapp-domon` second because `aiapp-auth-staging` (`https://staging-auth.aiapp.run`) is the single OAuth2 and PKCE S256 issuer for `core`, `store`, `dsh`, `gitcell`, and `comfyui`.
 
-1. Provision D1 database `domon-auth-db-staging` (`DATABASE`, migrations under `drizzle`) and KV namespace `domon-auth-kv-staging` (`KV`) for `packages/domon-auth-worker/wrangler.jsonc`.
-2. Provision `BETTER_AUTH_SECRET` on `domon-auth-worker-staging`, apply `drizzle` migrations, and deploy `domon-auth-worker-staging` (`https://staging-auth.aiapp.run`) first.
+1. Provision D1 database `aiapp-auth-db-staging` (`DATABASE`, migrations under `drizzle`) and KV namespace `aiapp-auth-kv-staging` (`KV`) for `packages/auth-worker/wrangler.jsonc`.
+2. Provision `BETTER_AUTH_SECRET` on `aiapp-auth-staging`, apply `drizzle` migrations, and deploy `aiapp-auth-staging` (`https://staging-auth.aiapp.run`) first.
 3. Verify the issuer discovery endpoint returns HTTP 200 before deploying `domon-site-staging` or any Stage 3 client:
 
 ```bash
@@ -71,7 +71,7 @@ Provision every runtime secret through `wrangler secret put`. Never commit real 
 | Repo id | Worker name | Required secrets (minimum length) | Optional secrets (minimum length) | Forbidden plaintext `vars` keys |
 | :--- | :--- | :--- | :--- | :--- |
 | `core` | `aiapp-core-staging` | `AIAPP_SESSION_SECRET` (16), `STORE_PUBLISH_IDENTITY` (3), `STORE_PUBLISH_TOKEN` (16) | None | `AIAPP_SESSION_SECRET`, `STORE_PUBLISH_TOKEN`, `CLOUDFLARE_API_TOKEN` |
-| `domon` | `domon-auth-worker-staging` | `BETTER_AUTH_SECRET` (32) | None | `BETTER_AUTH_SECRET` |
+| `domon` | `aiapp-auth-staging` | `BETTER_AUTH_SECRET` (32) | None | `BETTER_AUTH_SECRET` |
 | `domon` | `domon-site-staging` | None | None | `BETTER_AUTH_SECRET` |
 | `store` | `aiapp-store-worker-staging` | `STORE_SSO_CLIENT_SECRET` (16), `STORE_REPORT_IP_SALT` (16) | `STORE_REVIEWER_SUBJECTS` (3), `CORE_PUBLISH_APP_SECRETS_JSON` (16) | `DOMON_SSO_ISSUER`, `DOMON_SSO_CLIENT_ID`, `DOMON_SSO_CLIENT_SECRET`, `STORE_LOCAL_REGISTRATION_ENABLED`, `STORE_LOCAL_PASSWORD_LOGIN_ENABLED`, `STORE_PILOT_ALLOW_LOOPBACK_ISSUER` |
 | `dsh` | `aiapp-dsh-staging` | None | `DSH_SSO_CLIENT_SECRET` (16) | `DSH_SSO_CLIENT_SECRET` |
@@ -81,7 +81,7 @@ Provision every runtime secret through `wrangler secret put`. Never commit real 
 Notes on secret matching across repositories:
 
 - `STORE_PUBLISH_TOKEN` on `aiapp-core-staging` must match the publish secret configured for `aiapp-store-worker-staging` when store-publish admission is enabled (`CORE_PUBLISH_APP_SECRETS_JSON`).
-- Each client OAuth2 secret (`STORE_SSO_CLIENT_SECRET`, `DSH_SSO_CLIENT_SECRET`, `GITCELL_OAUTH_CLIENT_SECRET`, `COMFYUI_SSO_CLIENT_SECRET`) must match the client secret registered on `domon-auth-worker-staging` for its corresponding client ID.
+- Each client OAuth2 secret (`STORE_SSO_CLIENT_SECRET`, `DSH_SSO_CLIENT_SECRET`, `GITCELL_OAUTH_CLIENT_SECRET`, `COMFYUI_SSO_CLIENT_SECRET`) must match the client secret registered on `aiapp-auth-staging` for its corresponding client ID.
 
 ## Drift audit procedure with `audit-6repo-staging.mjs`
 
@@ -183,7 +183,7 @@ Exit code 0 means `ready: true`. Exit code 1 means `ready: false` with `blockers
 
 `deploymentOrder` lists each Worker with its pending Cloudflare IDs and secrets in dependency order:
 
-1. `domon-auth-worker-staging` (D1 `domon-auth-db-staging`, KV `domon-auth-kv-staging`, `BETTER_AUTH_SECRET`)
+1. `aiapp-auth-staging` (D1 `aiapp-auth-db-staging`, KV `aiapp-auth-kv-staging`, `BETTER_AUTH_SECRET`)
 2. `aiapp-core-staging` (D1 `aiapp-core-catalog-staging`)
 3. `aiapp-store-worker-staging` (D1 `aiapp-store-db-staging`)
 4. `domon-site-staging`, `aiapp-dsh-staging`, `gitcell-staging`, `aiapp-comfyui-worker-staging` (parallel)
