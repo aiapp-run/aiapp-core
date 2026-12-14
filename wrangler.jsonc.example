@@ -1,0 +1,65 @@
+{
+  // Brand-neutral self-hosting / quick-deploy template for aiapp-core.
+  // Copy to wrangler.jsonc (or run `pnpm run setup:deploy`) and fill IDs.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aiapp-core",
+  "account_id": "REPLACE_WITH_ACCOUNT_ID",
+  "main": "src/runtime/hosted-worker-cf.ts",
+  "compatibility_date": "2026-07-12",
+  "compatibility_flags": ["nodejs_compat", "experimental"],
+  "d1_databases": [
+    {
+      "binding": "CATALOG_DB",
+      "database_name": "aiapp-core-catalog",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "ARTIFACTS_BUCKET",
+      "bucket_name": "aiapp-core-artifacts"
+    }
+  ],
+  "worker_loaders": [
+    {
+      "binding": "LOADER"
+    }
+  ],
+  // Optional stateful worker binding when co-deploying GitCell:
+  // "services": [
+  //   {
+  //     "binding": "STATEFUL_WORKER_GITCELL",
+  //     "service": "gitcell"
+  //   }
+  // ],
+  "vars": {
+    "HOSTED_ORIGIN_SCHEME": "https"
+  },
+  "env": {
+    "production": {
+      "name": "aiapp-core-prod",
+      "workers_dev": false,
+      "d1_databases": [
+        {
+          "binding": "CATALOG_DB",
+          "database_name": "aiapp-core-catalog-prod",
+          "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "ARTIFACTS_BUCKET",
+          "bucket_name": "aiapp-core-artifacts-prod"
+        }
+      ],
+      "worker_loaders": [
+        {
+          "binding": "LOADER"
+        }
+      ],
+      "vars": {
+        "HOSTED_ORIGIN_SCHEME": "https"
+      }
+    }
+  }
+}

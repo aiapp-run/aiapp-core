@@ -2455,7 +2455,13 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
               required: true,
             },
           ],
-          r2: [],
+          r2: [
+            {
+              binding: 'BUNDLE_ARTIFACTS',
+              bucketName: 'aiapp-store-bundles-staging',
+              required: true,
+            },
+          ],
           kv: [],
           durableObjects: [],
           secrets: [
@@ -2482,6 +2488,12 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
               minLength: 16,
               required: false,
               purpose: 'Per-app store-publish/1 credentials map when core publish bridge is active',
+            },
+            {
+              key: 'STORE_BILLING_WEBHOOK_SECRET',
+              minLength: 16,
+              required: false,
+              purpose: 'HMAC-SHA256 secret for signed POST /api/webhooks/billing-sale creator sale events',
             },
           ],
           forbiddenPlaintextVars: [
@@ -2701,7 +2713,14 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
           r2: [],
           kv: [],
           durableObjects: [],
-          secrets: [],
+          secrets: [
+            {
+              key: 'DOMON_STORE_BILLING_WEBHOOK_SECRET',
+              minLength: 16,
+              required: false,
+              purpose: 'HMAC-SHA256 secret used by POST /api/billing/store-purchases to sign Store billing-sale webhooks',
+            },
+          ],
           forbiddenPlaintextVars: [],
         },
         requiredVars: {

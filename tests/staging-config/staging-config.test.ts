@@ -640,6 +640,9 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
           d1_databases: [
             { binding: 'DATABASE', database_name: 'aiapp-store-db-staging', database_id: VALID_D1_UUID },
           ],
+          r2_buckets: [
+            { binding: 'BUNDLE_ARTIFACTS', bucket_name: 'aiapp-store-bundles-staging' },
+          ],
           vars: {
             SSO_ISSUER: 'https://staging-auth.aiapp.run/api/auth',
             STORE_SSO_CLIENT_ID: 'store_domon-store',
@@ -990,6 +993,12 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
             database_id: VALID_D1_UUID,
           },
         ],
+        r2_buckets: [
+          {
+            binding: 'BUNDLE_ARTIFACTS',
+            bucket_name: 'aiapp-store-bundles-staging',
+          },
+        ],
         vars: {
           SSO_ISSUER: 'https://staging-auth.aiapp.run/api/auth',
           STORE_SSO_CLIENT_ID: 'store_domon-store',
@@ -1216,6 +1225,12 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
             binding: 'DATABASE',
             database_name: 'aiapp-store-db-staging',
             database_id: VALID_D1_UUID,
+          },
+        ],
+        r2_buckets: [
+          {
+            binding: 'BUNDLE_ARTIFACTS',
+            bucket_name: 'aiapp-store-bundles-staging',
           },
         ],
         vars: {

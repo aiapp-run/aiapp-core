@@ -43,7 +43,7 @@ Deploy the four client applications after Stage 1 and Stage 2 are healthy. They 
 
 | Repo id | Repository | Worker name | Wrangler config | Required resource provisioning before deploy |
 | :--- | :--- | :--- | :--- | :--- |
-| `store` | `aiapp-store` | `aiapp-store-worker-staging` | `packages/store-worker/wrangler.jsonc` | D1 `aiapp-store-db-staging` (`DATABASE`, migrations in `packages/store-worker/src`) |
+| `store` | `aiapp-store` | `aiapp-store-worker-staging` | `packages/store-worker/wrangler.jsonc` | D1 `aiapp-store-db-staging` (`DATABASE`, migrations in `packages/store-worker/src`), R2 `aiapp-store-bundles-staging` (`BUNDLE_ARTIFACTS`) |
 | `dsh` | `aiapp-dsh` | `aiapp-dsh-staging` | `apps/dsh-site/wrangler.jsonc` | KV `aiapp-dsh-drafts-staging` (`DSH_DRAFTS_KV`) |
 | `gitcell` | `aiapp-gitcell` | `gitcell-staging` | `wrangler.jsonc` (`env.staging`) | D1 `gitcell-db-staging` (`DB`), R2 `gitcell-packs-staging` (`REPO_PACKS`), Durable Objects `REPO` (`RepoCell`) and `REGISTRY` (`Registry`) |
 | `comfyui` | `aiapp-comfyui` | `aiapp-comfyui-worker-staging` | `wrangler.jsonc` (`env.staging`) | D1 `aiapp-comfyui-db-staging` (`DATABASE`), R2 `aiapp-comfyui-storage-staging` (`STORAGE`) |
@@ -72,8 +72,8 @@ Provision every runtime secret through `wrangler secret put`. Never commit real 
 | :--- | :--- | :--- | :--- | :--- |
 | `core` | `aiapp-core-staging` | `AIAPP_SESSION_SECRET` (16), `STORE_PUBLISH_IDENTITY` (3), `STORE_PUBLISH_TOKEN` (16) | None | `AIAPP_SESSION_SECRET`, `STORE_PUBLISH_TOKEN`, `CLOUDFLARE_API_TOKEN` |
 | `domon` | `aiapp-auth-staging` | `BETTER_AUTH_SECRET` (32) | None | `BETTER_AUTH_SECRET` |
-| `domon` | `domon-site-staging` | None | None | `BETTER_AUTH_SECRET` |
-| `store` | `aiapp-store-worker-staging` | `STORE_SSO_CLIENT_SECRET` (16), `STORE_REPORT_IP_SALT` (16) | `STORE_REVIEWER_SUBJECTS` (3), `CORE_PUBLISH_APP_SECRETS_JSON` (16) | `DOMON_SSO_ISSUER`, `DOMON_SSO_CLIENT_ID`, `DOMON_SSO_CLIENT_SECRET`, `STORE_LOCAL_REGISTRATION_ENABLED`, `STORE_LOCAL_PASSWORD_LOGIN_ENABLED`, `STORE_PILOT_ALLOW_LOOPBACK_ISSUER` |
+| `domon` | `domon-site-staging` | None | `DOMON_STORE_BILLING_WEBHOOK_SECRET` (16) | `BETTER_AUTH_SECRET` |
+| `store` | `aiapp-store-worker-staging` | `STORE_SSO_CLIENT_SECRET` (16), `STORE_REPORT_IP_SALT` (16) | `STORE_REVIEWER_SUBJECTS` (3), `CORE_PUBLISH_APP_SECRETS_JSON` (16), `STORE_BILLING_WEBHOOK_SECRET` (16) | `DOMON_SSO_ISSUER`, `DOMON_SSO_CLIENT_ID`, `DOMON_SSO_CLIENT_SECRET`, `STORE_LOCAL_REGISTRATION_ENABLED`, `STORE_LOCAL_PASSWORD_LOGIN_ENABLED`, `STORE_PILOT_ALLOW_LOOPBACK_ISSUER` |
 | `dsh` | `aiapp-dsh-staging` | None | `DSH_SSO_CLIENT_SECRET` (16) | `DSH_SSO_CLIENT_SECRET` |
 | `gitcell` | `gitcell-staging` | `GITCELL_OAUTH_CLIENT_SECRET` (16), `GITCELL_SESSION_SECRET` (16) | None | `GITCELL_OAUTH_CLIENT_SECRET`, `GITCELL_SESSION_SECRET` |
 | `comfyui` | `aiapp-comfyui-worker-staging` | `COMFYUI_SSO_CLIENT_SECRET` (16) | `COMFY_QUEUE_AUTH_TOKEN` (16) | `COMFYUI_SSO_CLIENT_SECRET`, `COMFY_QUEUE_AUTH_TOKEN`, `SYNTHETIC_AUTH_SECRET` |

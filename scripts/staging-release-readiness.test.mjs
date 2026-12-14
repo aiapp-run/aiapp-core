@@ -135,7 +135,10 @@ test('deployment order follows the documented dependency contract', () => {
     ['domon-site-db-staging'],
   );
   assert.equal(domonSite.kv.length, 0);
-  assert.equal(domonSite.secrets.length, 0);
+  assert.deepEqual(
+    domonSite.secrets.map((secret) => secret.key),
+    ['DOMON_STORE_BILLING_WEBHOOK_SECRET'],
+  );
 
   const gitcellStep = step4Workers.find((worker) => worker.workerName === 'gitcell-staging');
   assert.ok(gitcellStep.secrets.every((secret) => secret.command.includes('--env staging')));
