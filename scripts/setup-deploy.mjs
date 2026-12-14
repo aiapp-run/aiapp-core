@@ -574,13 +574,19 @@ export function planWorkerDeploy(options = {}) {
   const hasVitePlugin = detectVitePlugin(workerDir);
   const buildCmd = detectBuildCommand(workerDir);
   const deployEnvFlag = hasNamedEnv ? ` --env ${env}` : '';
+  const dshSsoOverride =
+    typeof renderedVars.DSH_SSO_VERIFY_URL === 'string' &&
+    renderedVars.DSH_SSO_VERIFY_URL.length > 0 &&
+    renderedVars.DSH_SSO_VERIFY_URL !== rawVars.DSH_SSO_VERIFY_URL
+      ? ` --var DSH_SSO_VERIFY_URL:${renderedVars.DSH_SSO_VERIFY_URL}`
+      : '';
   const buildAndDeploySteps = hasVitePlugin
     ? [
         `CLOUDFLARE_ENV=${env} ${buildCmd ?? 'pnpm exec vite build'}`,
         `verifyViteRedirectedConfig(${JSON.stringify(workerName)})`,
         'pnpm exec wrangler deploy',
       ]
-    : [`pnpm exec wrangler deploy --config wrangler.jsonc${deployEnvFlag}`];
+    : [`pnpm exec wrangler deploy --config wrangler.jsonc${deployEnvFlag}${dshSsoOverride}`];
 
   return {
     workerDir,
@@ -616,6 +622,32 @@ function listR2Buckets(workerDir) {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   return [...out.matchAll(/^name:\s+(\S+)\s*$/gm)].map((m) => m[1]);
+}
+
+export function parseD1TableCount(wranglerJson) {
+  if (!Array.isArray(wranglerJson) || wranglerJson.length === 0) {
+    throw new Error('Unexpected wrangler d1 execute --json response: expected non-empty array');
+  }
+  const first = wranglerJson[0];
+  const row = Array.isArray(first?.results) ? first.results[0] : null;
+  const cnt = row?.cnt;
+  if (typeof cnt !== 'number' || !Number.isSafeInteger(cnt) || cnt < 0) {
+    throw new Error(`Unexpected wrangler d1 table count value: ${JSON.stringify(cnt)}`);
+  }
+  return cnt;
+}
+
+function countRemoteD1UserTables(workerDir, databaseName, envArgs) {
+  const parsed = runWranglerJson(workerDir, [
+    'd1',
+    'execute',
+    databaseName,
+    '--remote',
+    '--command',
+    "SELECT COUNT(*) AS cnt FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'",
+    ...envArgs,
+  ]);
+  return parseD1TableCount(parsed);
 }
 
 export function applyWorkerDeploy(plan, options = {}) {
@@ -701,15 +733,18 @@ export function applyWorkerDeploy(plan, options = {}) {
         },
       );
     } else if (db.migrationStrategy === 'schema-sql-execute' && db.migrationTarget) {
-      execFileSync(
-        'pnpm',
-        ['exec', 'wrangler', 'd1', 'execute', db.databaseName, '--remote', '--file', db.migrationTarget, ...envArgs],
-        {
-          cwd: plan.workerDir,
-          encoding: 'utf8',
-          stdio: 'inherit',
-        },
-      );
+      const existingTables = countRemoteD1UserTables(plan.workerDir, db.databaseName, envArgs);
+      if (existingTables === 0) {
+        execFileSync(
+          'pnpm',
+          ['exec', 'wrangler', 'd1', 'execute', db.databaseName, '--remote', '--file', db.migrationTarget, ...envArgs],
+          {
+            cwd: plan.workerDir,
+            encoding: 'utf8',
+            stdio: 'inherit',
+          },
+        );
+      }
     }
   }
 

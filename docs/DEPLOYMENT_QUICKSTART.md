@@ -57,7 +57,7 @@ node ../aiapp-core/scripts/setup-deploy.mjs --worker-dir <dir> --env production 
 
 # Provision D1/R2/KV, patch wrangler.jsonc placeholders, and run remote D1 migrations
 # (Automatically dispatches `wrangler d1 migrations apply` for numbered migrations like core/auth/gitcell,
-#  `wrangler d1 execute --file src/schema.sql` for store, and runtime-auto for domon/comfyui)
+#  idempotent `wrangler d1 execute --file src/schema.sql` ONLY on empty D1 for store, and runtime-auto for domon/comfyui)
 node ../aiapp-core/scripts/setup-deploy.mjs --worker-dir <dir> --env production --preset official --apply
 ```
 
@@ -99,7 +99,7 @@ Deploy after Stage 2 bundles and preinstalled records exist:
 1. **`aiapp-comfyui`** (`.`)
 2. **`aiapp-vivari`** (`.`)
 3. **`aiapp-gitcell`** (`apps/worker`)
-4. **`aiapp-dsh`** (`apps/dsh-site`)
+4. **`aiapp-dsh`** (`apps/dsh-site`) — pass `--var DSH_SSO_VERIFY_URL:https://auth.domon.ai/api/auth/get-session` on official production deploy (keeps `aiapp-dsh` source brand-neutral while binding to `auth.domon.ai`)
 5. **`aiapp-domon`** (`apps/domon-site`)
 
 ---

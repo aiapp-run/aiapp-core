@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  parseD1TableCount,
   patchWranglerPlaceholderIds,
   planWorkerDeploy,
   verifyViteRedirectedConfig,
@@ -78,6 +79,16 @@ test('planWorkerDeploy plans all 8 worker repos for staging and production', () 
     preset: 'official',
   });
   assert.equal(gitcellProd.vars.AIAPP_AUTH_ISSUER, 'https://auth.domon.ai');
+
+  const dshProd = planWorkerDeploy({
+    workerDir: ALL_WORKER_DIRS.find((w) => w.id === 'dsh').dir,
+    env: 'production',
+    preset: 'official',
+  });
+  assert.ok(
+    dshProd.buildAndDeploySteps[0].includes('--var DSH_SSO_VERIFY_URL:https://auth.domon.ai/api/auth/get-session'),
+    `dsh official deploy step must override DSH_SSO_VERIFY_URL: ${dshProd.buildAndDeploySteps[0]}`,
+  );
 });
 
 test('self-host preset rewrites official origins cleanly across all 8 repos', () => {
@@ -108,6 +119,23 @@ test('self-host preset rewrites official origins cleanly across all 8 repos', ()
   );
   assert.equal(authSelfHost.vars.GITCELL_OAUTH_CALLBACKS, 'https://git.acme.example/user/oauth2/app-git/callback');
   assert.equal(authSelfHost.vars.COMFYUI_OAUTH_CALLBACKS, 'https://comfyui.acme.example/auth/callback');
+
+  const dshSelfHost = planWorkerDeploy({
+    workerDir: ALL_WORKER_DIRS.find((w) => w.id === 'dsh').dir,
+    env: 'production',
+    preset: 'self-host',
+    domain: 'acme.example',
+  });
+  assert.ok(
+    dshSelfHost.buildAndDeploySteps[0].includes('--var DSH_SSO_VERIFY_URL:https://auth.acme.example/api/auth/get-session'),
+  );
+});
+
+test('parseD1TableCount parses empty/populated D1 counts and fails closed on malformed output', () => {
+  assert.equal(parseD1TableCount([{ results: [{ cnt: 0 }] }]), 0);
+  assert.equal(parseD1TableCount([{ results: [{ cnt: 18 }] }]), 18);
+  assert.throws(() => parseD1TableCount([]), /expected non-empty array/);
+  assert.throws(() => parseD1TableCount([{ results: [{ cnt: -1 }] }]), /table count/);
 });
 
 test('patchWranglerPlaceholderIds is scoped per database_name/binding and strictly idempotent', () => {
