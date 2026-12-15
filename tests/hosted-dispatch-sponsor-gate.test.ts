@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
+import {
+  handleHostedDispatchRequest,
+  type HostedLoaderBinding,
+  type HostedSponsorGate,
+} from '../dist/runtime/hosted-dispatch.js';
+import type { HostedArtifactFace, HostedCatalogFace } from '../dist/runtime/hosted-entry.js';
+import { deriveIsolateConsentToken } from '../dist/contracts/isolate-dispatch.js';
+
+const MODULE_SOURCE = 'export default { async fetch() { return new Response(JSON.stringify({ ok: true }), { status: 200 }); } };';
+const MODULE_BYTES = new TextEncoder().encode(MODULE_SOURCE);
+const MODULE_DIGEST = `sha256:${createHash('sha256').update(MODULE_BYTES).digest('hex')}`;
+const RELEASE_DIGEST = `sha256:${'a'.repeat(64)}`;
+const PLUGIN_ID = 'app-sponsored-1';
+const HANDLE_KEY = 'aiapp-isolate:sponsored-1';
+
+const VALID_BODY = JSON.stringify({
+  pluginId: PLUGIN_ID,
+  environment: 'production',
+  handle: { key: HANDLE_KEY, artifactDigest: MODULE_DIGEST },
+  consent: {
+    pluginId: PLUGIN_ID,
+    artifactDigest: MODULE_DIGEST,
+    decision: 'granted',
+    token: deriveIsolateConsentToken({ pluginId: PLUGIN_ID, artifactDigest: MODULE_DIGEST }),
+  },
+  declaredCapabilities: ['appdata'],
+  requestedCapabilities: ['appdata'],
+  limits: { cpuMs: 100, subRequests: 5 },
+  service: 'echo',
+  input: { ping: 1 },
+});
+
+const catalog: HostedCatalogFace = {
+  async resolveEntry() {
+    return {
+      status: 'ok',
+      appId: PLUGIN_ID,
+      environment: 'production',
+      releaseId: RELEASE_DIGEST,
+      canonicalOrigin: 'https://sponsored.example',
+      publicOrigins: ['https://sponsored.example'],
+      hostDepsRevoked: false,
+      artifacts: [{ role: 'host-module', digest: MODULE_DIGEST, mediaType: 'application/javascript' }],
+    };
+  },
+  async resolveManagedService() {
+    return { status: 'not-found' };
+  },
+};
+
+const artifacts: HostedArtifactFace = {
+  async loadArtifact(digest) {
+    return digest === MODULE_DIGEST ? MODULE_BYTES : null;
+  },
+};
+
+test('handleHostedDispatchRequest short-circuits to 402 before loading isolate when sponsor pool is exhausted, and reports usage when funded', async () => {
+  let loaderCalls = 0;
+  const loader: HostedLoaderBinding = {
+    async get(_key, factory) {
+      loaderCalls += 1;
+      await factory({});
+      return {
+        getEntrypoint() {
+          return {
+            async fetch() {
+              return new Response(JSON.stringify({ hello: 'world' }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' },
+              });
+            },
+          };
+        },
+      };
+    },
+  };
+
+  // 1. Open-source self-hosted mode (no sponsorGate): passes through
+  const noGateRes = await handleHostedDispatchRequest({
+    method: 'POST',
+    url: 'https://sponsored.example/_host/dispatch',
+    bodyText: VALID_BODY,
+    catalog,
+    artifacts,
+    loader,
+  });
+  assert.equal(noGateRes.status, 200);
+  assert.equal(loaderCalls, 1);
+
+  // 2. Empty sponsor pool: 402 BEFORE loader.get is invoked
+  const emptyGate: HostedSponsorGate = {
+    async checkSponsorPool() {
+      return { allowed: false, balanceMilliCredits: 0 };
+    },
+    async recordHostingUsage() {
+      throw new Error('should not be called when circuit is open');
+    },
+  };
+  const blockedRes = await handleHostedDispatchRequest({
+    method: 'POST',
+    url: 'https://sponsored.example/_host/dispatch',
+    bodyText: VALID_BODY,
+    catalog,
+    artifacts,
+    loader,
+    sponsorGate: emptyGate,
+  });
+  assert.equal(blockedRes.status, 402);
+  assert.equal(loaderCalls, 1);
+
+  // 3. Funded sponsor pool: runs isolate and reports measured { requests, computeMs, egressBytes }
+  const recorded: Array<{ appId: string; requests: number; computeMs: number; egressBytes: number }> = [];
+  const fundedGate: HostedSponsorGate = {
+    async checkSponsorPool() {
+      return { allowed: true, balanceMilliCredits: 500 };
+    },
+    async recordHostingUsage(usage) {
+      recorded.push({
+        appId: usage.appId,
+        requests: usage.requests,
+        computeMs: usage.computeMs,
+        egressBytes: usage.egressBytes,
+      });
+      return { ok: true };
+    },
+  };
+  const fundedRes = await handleHostedDispatchRequest({
+    method: 'POST',
+    url: 'https://sponsored.example/_host/dispatch',
+    bodyText: VALID_BODY,
+    catalog,
+    artifacts,
+    loader,
+    sponsorGate: fundedGate,
+  });
+  assert.equal(fundedRes.status, 200);
+  assert.equal(loaderCalls, 2);
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0]?.appId, PLUGIN_ID);
+  assert.equal(recorded[0]?.requests, 1);
+  assert.ok((recorded[0]?.computeMs ?? 0) >= 1);
+  assert.ok((recorded[0]?.egressBytes ?? 0) > 0);
+});

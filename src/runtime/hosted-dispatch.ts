@@ -39,6 +39,17 @@ export interface HostedLoaderBinding {
   ): Promise<HostedLoadedWorker>;
 }
 
+export interface HostedSponsorGate {
+  checkSponsorPool(appId: string): Promise<{ readonly allowed: boolean; readonly balanceMilliCredits: number }>;
+  recordHostingUsage(usage: {
+    readonly appId: string;
+    readonly eventId: string;
+    readonly requests: number;
+    readonly computeMs: number;
+    readonly egressBytes: number;
+  }): Promise<{ readonly ok: true } | { readonly ok: false; readonly status: 402; readonly error: string }>;
+}
+
 export interface HostedDispatchRequestInput {
   readonly method: string;
   readonly url: string;
@@ -48,6 +59,7 @@ export interface HostedDispatchRequestInput {
   readonly artifacts: HostedArtifactFace;
   /** `env.LOADER` binding; null = dispatch face not provisioned (404). */
   readonly loader: HostedLoaderBinding | null;
+  readonly sponsorGate?: HostedSponsorGate;
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
 }
@@ -251,6 +263,14 @@ export async function handleHostedDispatchRequest(
     return constantTextResponse(400, 'aiapp-core: dispatch request rejected\n');
   }
 
+  if (input.sponsorGate !== undefined) {
+    const gate = await input.sponsorGate.checkSponsorPool(resolution.appId);
+    if (!gate.allowed) {
+      return refusalResponse('sponsor_pool_exhausted', 'app sponsor pool is exhausted (freeAllowance=0)', 402);
+    }
+  }
+
+  const startedAt = performance.now();
   const dispatcher = createPluginIsolateDispatcher({
     loader: createHostedLoaderPlugin(input.loader, resolution.releaseId),
     bindWorker: async (_key, _env, policy) => {
@@ -290,7 +310,22 @@ export async function handleHostedDispatchRequest(
   if (outcome.outcome === 'refuse') {
     return refusalResponse(outcome.code, outcome.detail, outcome.httpStatus);
   }
-  return dispatchedResponse(outcome.status, outcome.body, resolution.releaseId);
+  const res = dispatchedResponse(outcome.status, outcome.body, resolution.releaseId);
+  if (input.sponsorGate !== undefined) {
+    const computeMs = Math.max(1, Math.round(performance.now() - startedAt));
+    const egressBytes = Math.max(1, res.body?.byteLength ?? 0);
+    const usageResult = await input.sponsorGate.recordHostingUsage({
+      appId: resolution.appId,
+      eventId: crypto.randomUUID(),
+      requests: 1,
+      computeMs,
+      egressBytes,
+    });
+    if (!usageResult.ok) {
+      return refusalResponse('sponsor_pool_exhausted', 'app sponsor pool exhausted during execution', 402);
+    }
+  }
+  return res;
 }
 
 const SERVICE_ALIAS_RE = /^[A-Za-z0-9._-]{1,64}$/;
