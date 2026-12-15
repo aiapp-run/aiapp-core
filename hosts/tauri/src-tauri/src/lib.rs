@@ -1,14 +1,23 @@
+pub mod clipboard;
 pub mod fs_android;
 pub mod fs_desktop;
 pub mod fs_ios;
 pub mod grant_registry;
 pub mod platform_fs;
+pub mod scoped_dir;
+pub mod tray_menu;
 
 use serde::Serialize;
 use tauri::{Manager, State, WebviewWindow, WindowEvent};
 
+use clipboard::{ClipboardAdapter, DesktopClipboardAdapter};
 use grant_registry::ScopedFileRegistry;
 use platform_fs::{NativeFsError, NativeFsErrorCode, PlatformFsAdapter};
+use scoped_dir::{
+    list_scoped_dir_entries, read_scoped_dir_utf8, write_scoped_dir_utf8, ScopedDirEntry,
+    ScopedDirRegistry,
+};
+use tray_menu::{TrayMenuSnapshot, TrayMenuState};
 
 const DEFAULT_APP_SCOPE: &str = "device-file-reader";
 const WINDOW_TITLE_PREFIX: &str = "aiapp-core Tauri Desktop";
@@ -17,6 +26,8 @@ const MAX_STATUS_SUMMARY_BYTES: usize = 160;
 #[derive(Default)]
 pub struct AppState {
     pub registry: ScopedFileRegistry,
+    pub dir_registry: ScopedDirRegistry,
+    pub tray_state: TrayMenuState,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -53,6 +64,9 @@ pub struct ReleaseFileResponse {
 pub struct HostCapabilitiesResponse {
     pub platform: String,
     pub supports_device_file_read: bool,
+    pub supports_scoped_dir_rw: bool,
+    pub supports_clipboard: bool,
+    pub supports_tray_menu: bool,
     pub build_mode: &'static str,
     pub has_test_harness_commands: bool,
     pub bridge_wired: bool,
@@ -227,11 +241,105 @@ fn get_host_capabilities() -> HostCapabilitiesResponse {
     HostCapabilitiesResponse {
         platform: adapter.platform_name().to_string(),
         supports_device_file_read: true,
+        supports_scoped_dir_rw: true,
+        supports_clipboard: true,
+        supports_tray_menu: true,
         build_mode: "normal",
         has_test_harness_commands: false,
         bridge_wired: true,
         bridge_mode: active_bridge_mode(),
     }
+}
+
+#[tauri::command]
+fn list_scoped_dir(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    dir_ref: String,
+    rel_dir: Option<String>,
+) -> Result<Vec<ScopedDirEntry>, NativeFsError> {
+    let root = state
+        .dir_registry
+        .resolve(window.label(), DEFAULT_APP_SCOPE, &dir_ref)?;
+    list_scoped_dir_entries(&root, rel_dir.as_deref())
+}
+
+#[tauri::command]
+fn read_scoped_dir_file(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    dir_ref: String,
+    rel_path: String,
+) -> Result<ReadFileResponse, NativeFsError> {
+    let adapter = active_adapter();
+    let platform = adapter.platform_name().to_string();
+    let root = state
+        .dir_registry
+        .resolve(window.label(), DEFAULT_APP_SCOPE, &dir_ref)?;
+    let content = read_scoped_dir_utf8(&root, &rel_path)?;
+    let utf8_bytes = content.len();
+    Ok(ReadFileResponse {
+        content,
+        utf8_bytes,
+        platform,
+    })
+}
+
+#[tauri::command]
+fn write_scoped_dir_file(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    dir_ref: String,
+    rel_path: String,
+    content: String,
+) -> Result<usize, NativeFsError> {
+    let root = state
+        .dir_registry
+        .resolve(window.label(), DEFAULT_APP_SCOPE, &dir_ref)?;
+    write_scoped_dir_utf8(&root, &rel_path, &content)
+}
+
+#[tauri::command]
+fn release_scoped_dir(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    dir_ref: String,
+) -> Result<ReleaseFileResponse, NativeFsError> {
+    let adapter = active_adapter();
+    let platform = adapter.platform_name().to_string();
+    state
+        .dir_registry
+        .release(window.label(), DEFAULT_APP_SCOPE, &dir_ref)?;
+    Ok(ReleaseFileResponse {
+        released: true,
+        platform,
+    })
+}
+
+#[tauri::command]
+fn read_clipboard_text() -> Result<String, NativeFsError> {
+    DesktopClipboardAdapter.read_text()
+}
+
+#[tauri::command]
+fn write_clipboard_text(text: String) -> Result<usize, NativeFsError> {
+    DesktopClipboardAdapter.write_text(&text)
+}
+
+#[tauri::command]
+fn get_tray_menu_state(state: State<'_, AppState>) -> Result<TrayMenuSnapshot, NativeFsError> {
+    state.tray_state.snapshot()
+}
+
+#[tauri::command]
+fn update_tray_status(
+    state: State<'_, AppState>,
+    status_summary: String,
+) -> Result<TrayMenuSnapshot, NativeFsError> {
+    let adapter = active_adapter();
+    state
+        .tray_state
+        .update_status(&status_summary, adapter.platform_name())
 }
 
 /// Update the window title with a validated non-sensitive single-line ASCII status summary.
@@ -270,6 +378,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
                 let state = window.state::<AppState>();
+                let _ = state.dir_registry.release_window(window.label());
                 let targets = state.registry.release_window(window.label());
                 if !targets.is_empty() {
                     let adapter = active_adapter();
@@ -284,7 +393,15 @@ pub fn run() {
             read_scoped_file,
             release_scoped_file,
             get_host_capabilities,
-            update_window_status_title
+            update_window_status_title,
+            list_scoped_dir,
+            read_scoped_dir_file,
+            write_scoped_dir_file,
+            release_scoped_dir,
+            read_clipboard_text,
+            write_clipboard_text,
+            get_tray_menu_state,
+            update_tray_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
