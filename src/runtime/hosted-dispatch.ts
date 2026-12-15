@@ -705,7 +705,12 @@ export async function handleHostedServiceDispatchRequest(
   const stub = await input.loader.get(cacheKey, async () => workerConfig);
   const isolateRequest = new Request(`https://isolate.internal/service/${encodeURIComponent(serviceRef.alias)}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      'x-aiapp-call-id': callId,
+      'x-aiapp-root-call-id': rootCallId,
+      'x-aiapp-billing-payer': billingPayer,
+    },
     body: JSON.stringify(envelope),
   });
 

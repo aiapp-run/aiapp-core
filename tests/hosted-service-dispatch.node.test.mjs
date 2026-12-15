@@ -170,6 +170,9 @@ test('POST /service/<alias> resolves managed provider, upgrades seamlessly, enfo
           service: body.service,
           hasCookieHeader: request.headers.has('cookie'),
           hasAuthHeader: request.headers.has('authorization'),
+          callIdHeader: request.headers.get('x-aiapp-call-id'),
+          rootCallIdHeader: request.headers.get('x-aiapp-root-call-id'),
+          billingPayerHeader: request.headers.get('x-aiapp-billing-payer'),
         });
       }
     };`,
@@ -242,6 +245,10 @@ test('POST /service/<alias> resolves managed provider, upgrades seamlessly, enfo
   assert.ok(json1.context.callId);
   assert.equal(json1.hasCookieHeader, false);
   assert.equal(json1.hasAuthHeader, false);
+  assert.equal(json1.callIdHeader, res1.headers.get('x-aiapp-call-id'));
+  assert.equal(json1.rootCallIdHeader, res1.headers.get('x-aiapp-root-call-id'));
+  assert.equal(json1.billingPayerHeader, res1.headers.get('x-aiapp-billing-payer'));
+  assert.equal(json1.billingPayerHeader, 'user');
 
   // 2. Unauthenticated request -> 401; spoofed x-aiapp-user -> 403
   const guestRes = await handler(
