@@ -1,3 +1,4 @@
+import { billingPayerForPolicy, type BillingPayer } from '../contracts/billing.js';
 import { ContractError } from '../contracts/errors.js';
 import { canonicalJson, sha256Hex } from '../contracts/hash.js';
 import { parseSafeJson } from '../contracts/safe-json.js';
@@ -303,6 +304,9 @@ export interface HostedTrustedCallerContext {
   readonly callerAppId: string;
   readonly callerReleaseId: string;
   readonly callId: string;
+  readonly rootCallId: string;
+  readonly billingPayer?: BillingPayer;
+  readonly maxBudgetMilliCredits?: number;
   readonly grantedScopes: readonly string[];
   readonly callerKind?: 'user' | 'agent';
 }
@@ -330,6 +334,8 @@ export interface HostedServiceDispatchRequestInput {
   readonly claimedUserId?: string | null;
   readonly callDepth?: number;
   readonly maxCallDepth?: number;
+  readonly rootCallId?: string;
+  readonly maxBudgetMilliCredits?: number;
   readonly catalog: HostedCatalogFace;
   readonly artifacts: HostedArtifactFace;
   readonly loader: HostedLoaderBinding | null;
@@ -384,8 +390,12 @@ export async function handleHostedServiceDispatchRequest(
   }
 
   const callId = crypto.randomUUID();
+  const rootCallId = input.rootCallId ?? callId;
+  const billingPayer = billingPayerForPolicy(serviceRef.billingPolicy);
   const attributionHeaders: Record<string, string> = {
     'x-aiapp-call-id': callId,
+    'x-aiapp-root-call-id': rootCallId,
+    'x-aiapp-billing-payer': billingPayer,
     'x-aiapp-provider-app': serviceRef.providerAppId,
     ...(serviceRef.sideEffect !== undefined ? { 'x-aiapp-side-effect': serviceRef.sideEffect } : {}),
   };
@@ -449,6 +459,9 @@ export async function handleHostedServiceDispatchRequest(
     callerAppId: resolution.appId,
     callerReleaseId: resolution.releaseId,
     callId,
+    rootCallId,
+    billingPayer,
+    ...(input.maxBudgetMilliCredits !== undefined ? { maxBudgetMilliCredits: input.maxBudgetMilliCredits } : {}),
     grantedScopes,
     ...(input.verifiedUser.callerKind !== undefined ? { callerKind: input.verifiedUser.callerKind } : {}),
   };
@@ -506,6 +519,8 @@ export async function handleHostedServiceDispatchRequest(
     const swHeaders: Record<string, string> = {
       'content-type': 'application/json',
       'x-aiapp-call-id': callId,
+      'x-aiapp-root-call-id': rootCallId,
+      'x-aiapp-billing-payer': billingPayer,
     };
     const secret = statefulWorker.sessionSecret ?? input.statefulWorkerSessionSecret;
     if (typeof secret === 'string' && secret.length > 0) {

@@ -895,6 +895,73 @@ test('default hostedWorker resolves STATEFUL_WORKER_* Service Bindings from env 
     );
     expect(overrideSecret200.status).toBe(200);
     expect(overrideSecret200.headers.get('x-aiapp-side-effect')).toBe('read');
+
+    // Verify rootCallId, billingPolicy -> billingPayer, and maxBudgetMilliCredits propagation
+    let seenEnvelope: Record<string, unknown> | null = null;
+    const propagated = await handleHostedServiceDispatchRequest({
+      url: 'https://caller.example/service/svc',
+      method: 'POST',
+      alias: 'svc',
+      bodyText: JSON.stringify({ op: 'ping' }),
+      verifiedUser: { id: 'usr_env_1', scopes: ['svc:read'], callerKind: 'user' },
+      rootCallId: 'root_chain_42',
+      maxBudgetMilliCredits: 15_000,
+      catalog: {
+        async resolveEntry() {
+          return {
+            status: 'ok',
+            appId: 'caller-app',
+            releaseId: 'rel_caller',
+            environment: 'production',
+            canonicalOrigin: 'https://caller.example',
+            publicOrigins: ['https://caller.example'],
+            hostDepsRevoked: false,
+            artifacts: [],
+            serviceRefs: [
+              {
+                alias: 'svc',
+                providerAppId: 'custom-stateful-app',
+                exportName: 'run',
+                interfaceVersion: 1,
+                scopes: ['svc:read'],
+                sideEffect: 'read',
+                billingPolicy: 'app_sponsor_pool',
+              },
+            ],
+          };
+        },
+        async resolveManagedService() {
+          return { status: 'not-found' };
+        },
+      },
+      artifacts: { async loadArtifact() { return null; } },
+      loader: null,
+      resolveStatefulWorker(appId) {
+        if (appId !== 'custom-stateful-app') return null;
+        return {
+          sessionSecret: secret,
+          async fetch(req: Request) {
+            expect(req.headers.get('x-aiapp-root-call-id')).toBe('root_chain_42');
+            expect(req.headers.get('x-aiapp-billing-payer')).toBe('app_sponsor_pool');
+            const parsed: unknown = JSON.parse(await req.text());
+            if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+              seenEnvelope = Object.fromEntries(Object.entries(parsed));
+            }
+            return Response.json({ ok: true }, { status: 200 });
+          },
+        };
+      },
+    });
+    expect(propagated.status).toBe(200);
+    expect(propagated.headers['x-aiapp-root-call-id']).toBe('root_chain_42');
+    expect(propagated.headers['x-aiapp-billing-payer']).toBe('app_sponsor_pool');
+    const seenContext =
+      seenEnvelope && typeof seenEnvelope['context'] === 'object' && seenEnvelope['context'] !== null
+        ? Object.fromEntries(Object.entries(seenEnvelope['context']))
+        : null;
+    expect(seenContext?.['rootCallId']).toBe('root_chain_42');
+    expect(seenContext?.['billingPayer']).toBe('app_sponsor_pool');
+    expect(seenContext?.['maxBudgetMilliCredits']).toBe(15_000);
   } finally {
     db.close();
   }

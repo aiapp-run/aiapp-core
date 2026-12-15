@@ -10,7 +10,18 @@ export const BILLING_HOST_PATHS = {
 } as const;
 
 export type BillingPayer = 'user' | 'app_sponsor_pool';
+export type ServiceBillingPolicy = 'caller_pays' | 'app_sponsor_pool';
 export type BillingMode = 'free' | 'metered';
+
+export function billingPayerForPolicy(policy?: ServiceBillingPolicy): BillingPayer {
+  return policy === 'app_sponsor_pool' ? 'app_sponsor_pool' : 'user';
+}
+
+export interface CallChainBudgetEnvelope {
+  readonly rootCallId: string;
+  readonly maxBudgetMilliCredits: number;
+  readonly defaultPayer?: BillingPayer;
+}
 
 export interface BillingBalanceRequest {
   readonly userId: string;
@@ -680,6 +691,149 @@ export function createHttpBillingHostClient(
         return { ok: false, status: 409, code: 'invalid_reservation_state' };
       }
       return { ok: false, status: 503, code: 'billing_unavailable' };
+    },
+  };
+}
+
+/**
+ * Enforces a Constitution §4.4 call-chain budget envelope over a BillingHostContract:
+ * - Stamps/verifies `rootCallId` across all reserve/settle calls in the chain.
+ * - Defaults `payer` to `envelope.defaultPayer` when the caller omits it.
+ * - Tracks reserved/settled/released milli-credits across hops and fails closed
+ *   with `402 insufficient_credits` before calling `inner.reserve` if a new
+ *   reservation would exceed `envelope.maxBudgetMilliCredits`.
+ */
+export function createBudgetedBillingHost(
+  inner: BillingHostContract,
+  envelope: CallChainBudgetEnvelope,
+): BillingHostContract {
+  const rootCallId = expectSafeId(envelope.rootCallId, 'callChainBudgetEnvelope.rootCallId');
+  const maxBudgetMilliCredits = expectNonNegativeSafeInt(
+    envelope.maxBudgetMilliCredits,
+    'callChainBudgetEnvelope.maxBudgetMilliCredits',
+  );
+  const defaultPayer = parseOptionalPayer(
+    envelope.defaultPayer,
+    'callChainBudgetEnvelope.defaultPayer',
+  );
+
+  interface BudgetLedgerEntry {
+    reserved: number;
+    settled?: number;
+    released?: boolean;
+  }
+
+  const ledger = new Map<string, BudgetLedgerEntry>();
+
+  const totalCommittedMilliCredits = (): number => {
+    let total = 0;
+    for (const entry of ledger.values()) {
+      if (entry.released === true) continue;
+      total += entry.settled ?? entry.reserved;
+    }
+    return total;
+  };
+
+  const operationKey = (appId: string, operationId: string): string => `${appId}\0${operationId}`;
+
+  const resolveEffectivePayer = (payer?: BillingPayer): BillingPayer | undefined =>
+    payer ?? defaultPayer;
+
+  const assertMatchingRootCallId = (inputRootCallId: string | undefined, where: string): void => {
+    if (inputRootCallId !== undefined && inputRootCallId !== rootCallId) {
+      throw new ContractError(
+        `${where}: rootCallId ${fmt(inputRootCallId)} does not match envelope rootCallId ${fmt(rootCallId)}`,
+      );
+    }
+  };
+
+  return {
+    async getBalance(input) {
+      const parsed = parseBillingBalanceRequest(input);
+      const effectivePayer = resolveEffectivePayer(parsed.payer);
+      return inner.getBalance({
+        ...parsed,
+        ...(effectivePayer !== undefined ? { payer: effectivePayer } : {}),
+      });
+    },
+
+    async quote(input) {
+      const parsed = parseBillingQuoteRequest(input);
+      const effectivePayer = resolveEffectivePayer(parsed.payer);
+      return inner.quote({
+        ...parsed,
+        ...(effectivePayer !== undefined ? { payer: effectivePayer } : {}),
+      });
+    },
+
+    async reserve(input) {
+      const parsed = parseBillingReserveRequest(input);
+      assertMatchingRootCallId(parsed.rootCallId, 'billingReserveRequest.rootCallId');
+      const effectivePayer = resolveEffectivePayer(parsed.payer);
+      const key = operationKey(parsed.appId, parsed.operationId);
+      const existing = ledger.get(key);
+      if (existing === undefined || existing.released === true) {
+        const committed = totalCommittedMilliCredits();
+        if (committed + parsed.maxMilliCredits > maxBudgetMilliCredits) {
+          const remaining = Math.max(0, maxBudgetMilliCredits - committed);
+          return {
+            ok: false,
+            status: 402,
+            code: 'insufficient_credits',
+            shortfallMilliCredits: parsed.maxMilliCredits - remaining,
+          };
+        }
+      }
+      const res = await inner.reserve({
+        ...parsed,
+        rootCallId,
+        ...(effectivePayer !== undefined ? { payer: effectivePayer } : {}),
+      });
+      if (res.ok && (existing === undefined || existing.released === true)) {
+        ledger.set(key, { reserved: parsed.maxMilliCredits });
+      }
+      return res;
+    },
+
+    async settle(input) {
+      const parsed = parseBillingSettleRequest(input);
+      assertMatchingRootCallId(parsed.rootCallId, 'billingSettleRequest.rootCallId');
+      const effectivePayer = resolveEffectivePayer(parsed.payer);
+      const res = await inner.settle({
+        ...parsed,
+        rootCallId,
+        ...(effectivePayer !== undefined ? { payer: effectivePayer } : {}),
+      });
+      if (res.ok) {
+        const key = operationKey(parsed.appId, parsed.operationId);
+        const existing = ledger.get(key);
+        if (existing !== undefined) {
+          existing.settled = res.chargedMilliCredits;
+        } else {
+          ledger.set(key, {
+            reserved: res.chargedMilliCredits,
+            settled: res.chargedMilliCredits,
+          });
+        }
+      }
+      return res;
+    },
+
+    async release(input) {
+      const parsed = parseBillingReleaseRequest(input);
+      const effectivePayer = resolveEffectivePayer(parsed.payer);
+      const res = await inner.release({
+        ...parsed,
+        ...(effectivePayer !== undefined ? { payer: effectivePayer } : {}),
+      });
+      if (res.ok) {
+        const key = operationKey(parsed.appId, parsed.operationId);
+        const existing = ledger.get(key);
+        if (existing !== undefined) {
+          existing.released = true;
+        }
+      }
+      return res;
     },
   };
 }

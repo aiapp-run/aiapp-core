@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
   BILLING_HOST_PATHS,
   ContractError,
+  billingPayerForPolicy,
+  createBudgetedBillingHost,
   createFailClosedBillingHost,
   createHttpBillingHostClient,
   createNoopFreeBillingHost,
@@ -242,5 +244,148 @@ test('createHttpBillingHostClient round-trips 200/402/404/409/503 and cancels no
       code: 'insufficient_credits',
       shortfallMilliCredits: 100,
     },
+  );
+});
+
+test('billingPayerForPolicy and createBudgetedBillingHost enforce rootCallId budget envelope across hops', async () => {
+  assert.equal(billingPayerForPolicy(undefined), 'user');
+  assert.equal(billingPayerForPolicy('caller_pays'), 'user');
+  assert.equal(billingPayerForPolicy('app_sponsor_pool'), 'app_sponsor_pool');
+
+  const recorded: Array<{ method: string; rootCallId?: string; payer?: string; amount?: number }> = [];
+  const spyInner = {
+    async getBalance() {
+      return { mode: 'metered' as const, availableMilliCredits: 50_000, reservedMilliCredits: 0, topupUrl: null };
+    },
+    async quote(input: { estimatedMilliCredits: number }) {
+      return { mode: 'metered' as const, estimatedMilliCredits: input.estimatedMilliCredits, sufficient: true, availableMilliCredits: 50_000, shortfallMilliCredits: 0, topupUrl: null };
+    },
+    async reserve(input: { rootCallId?: string; payer?: string; maxMilliCredits: number }) {
+      recorded.push({
+        method: 'reserve',
+        rootCallId: input.rootCallId,
+        payer: input.payer,
+        amount: input.maxMilliCredits,
+      });
+      return {
+        ok: true as const,
+        mode: 'metered' as const,
+        reservedMilliCredits: input.maxMilliCredits,
+        alreadyReserved: false,
+        availableMilliCredits: 50_000 - input.maxMilliCredits,
+      };
+    },
+    async settle(input: { rootCallId?: string; payer?: string; actualMilliCredits: number }) {
+      recorded.push({
+        method: 'settle',
+        rootCallId: input.rootCallId,
+        payer: input.payer,
+        amount: input.actualMilliCredits,
+      });
+      return {
+        ok: true as const,
+        mode: 'metered' as const,
+        chargedMilliCredits: input.actualMilliCredits,
+        refundedMilliCredits: 0,
+        alreadySettled: false,
+        availableMilliCredits: 50_000 - input.actualMilliCredits,
+      };
+    },
+    async release(input: { payer?: string }) {
+      recorded.push({ method: 'release', payer: input.payer });
+      return {
+        ok: true as const,
+        mode: 'metered' as const,
+        releasedMilliCredits: 8_000,
+        alreadyReleased: false,
+        availableMilliCredits: 50_000,
+      };
+    },
+  };
+
+  const budgeted = createBudgetedBillingHost(spyInner, {
+    rootCallId: 'root_call_1',
+    maxBudgetMilliCredits: 12_000,
+    defaultPayer: 'app_sponsor_pool',
+  });
+
+  // Hop 1 reserves 8000, then settles 4000 (refunding 4000 back into the chain budget)
+  const r1 = await budgeted.reserve({
+    userId: 'u1',
+    appId: 'app1',
+    operationId: 'hop_1',
+    maxMilliCredits: 8_000,
+    reason: 'hop 1',
+  });
+  assert.equal(r1.ok, true);
+  const s1 = await budgeted.settle({
+    userId: 'u1',
+    appId: 'app1',
+    operationId: 'hop_1',
+    actualMilliCredits: 4_000,
+  });
+  assert.equal(s1.ok, true);
+
+  // Hop 2 attempts 10_000 (> remaining 8_000) -> fails closed with 402 and does NOT call inner.reserve
+  const r2Fail = await budgeted.reserve({
+    userId: 'u1',
+    appId: 'app2',
+    operationId: 'hop_2',
+    maxMilliCredits: 10_000,
+    reason: 'hop 2 too big',
+  });
+  assert.deepEqual(r2Fail, {
+    ok: false,
+    status: 402,
+    code: 'insufficient_credits',
+    shortfallMilliCredits: 2_000,
+  });
+  assert.equal(recorded.length, 2);
+
+  // Hop 2 within remaining 8_000 succeeds and inherits rootCallId + defaultPayer
+  const r2Ok = await budgeted.reserve({
+    userId: 'u1',
+    appId: 'app2',
+    operationId: 'hop_2_ok',
+    maxMilliCredits: 8_000,
+    reason: 'hop 2 fits',
+  });
+  assert.equal(r2Ok.ok, true);
+  assert.deepEqual(recorded[2], {
+    method: 'reserve',
+    rootCallId: 'root_call_1',
+    payer: 'app_sponsor_pool',
+    amount: 8_000,
+  });
+
+  // Releasing hop_2_ok frees its 8_000 back into the envelope budget
+  const rel2 = await budgeted.release({
+    userId: 'u1',
+    appId: 'app2',
+    operationId: 'hop_2_ok',
+  });
+  assert.equal(rel2.ok, true);
+
+  const r3Ok = await budgeted.reserve({
+    userId: 'u1',
+    appId: 'app3',
+    operationId: 'hop_3',
+    maxMilliCredits: 8_000,
+    reason: 'hop 3 after release',
+  });
+  assert.equal(r3Ok.ok, true);
+
+  // Mismatched rootCallId is rejected
+  await assert.rejects(
+    () =>
+      budgeted.reserve({
+        userId: 'u1',
+        appId: 'app3',
+        operationId: 'hop_bad',
+        maxMilliCredits: 100,
+        reason: 'mismatch',
+        rootCallId: 'other_root',
+      }),
+    ContractError,
   );
 });
