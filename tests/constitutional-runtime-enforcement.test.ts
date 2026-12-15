@@ -1072,6 +1072,85 @@ test('default hostedWorker resolves STATEFUL_WORKER_* Service Bindings from env 
     if (resolvedFromD1.status === 'ok') {
       expect(resolvedFromD1.serviceRefs?.[0]?.billingPolicy).toBe('app_sponsor_pool');
     }
+
+    // web-session-token round-trips rootCallId and maxBudgetMilliCredits and rejects invalid values
+    const signedChainToken = await mintWebSessionToken(
+      {
+        id: 'usr_env_1',
+        scopes: ['svc:read'],
+        callerKind: 'user',
+        rootCallId: 'root_signed_99',
+        maxBudgetMilliCredits: 20_000,
+      },
+      secret,
+    );
+    const verifiedChain = await verifyWebSessionToken(signedChainToken, secret);
+    expect(verifiedChain?.rootCallId).toBe('root_signed_99');
+    expect(verifiedChain?.maxBudgetMilliCredits).toBe(20_000);
+
+    await expect(
+      mintWebSessionToken(
+        { id: 'usr_env_1', scopes: ['svc:read'], rootCallId: 'bad\r\nroot' },
+        secret,
+      ),
+    ).rejects.toThrow(/rootCallId/);
+    await expect(
+      mintWebSessionToken(
+        { id: 'usr_env_1', scopes: ['svc:read'], maxBudgetMilliCredits: -1 },
+        secret,
+      ),
+    ).rejects.toThrow(/maxBudgetMilliCredits/);
+    await expect(
+      mintWebSessionToken(
+        { id: 'usr_env_1', scopes: ['svc:read'], maxBudgetMilliCredits: 12.5 },
+        secret,
+      ),
+    ).rejects.toThrow(/maxBudgetMilliCredits/);
+
+    // hostedWorker.fetch propagates signed rootCallId + maxBudgetMilliCredits and ignores spoofed headers
+    let forwardedContext: Record<string, unknown> | null = null;
+    let forwardedRootCallId: string | undefined;
+    let forwardedMaxBudget: number | undefined;
+    const workerChainRes = await hostedWorker.fetch(
+      new Request('https://caller.example/service/svc', {
+        method: 'POST',
+        headers: {
+          host: 'caller.example',
+          'x-aiapp-session': signedChainToken,
+          'x-aiapp-root-call-id': 'spoofed_root',
+          'x-aiapp-max-budget-mc': '999999999',
+        },
+        body: JSON.stringify({ op: 'ping' }),
+      }),
+      {
+        CATALOG_DB: d1,
+        ARTIFACTS_BUCKET: r2,
+        AIAPP_SESSION_SECRET: secret,
+        STATEFUL_WORKER_CUSTOM_STATEFUL_APP: {
+          async fetch(req: Request) {
+            const fwdToken = req.headers.get('x-aiapp-session');
+            expect(fwdToken).toBeTruthy();
+            const verifiedFwd = await verifyWebSessionToken(fwdToken!, secret);
+            forwardedRootCallId = verifiedFwd?.rootCallId;
+            forwardedMaxBudget = verifiedFwd?.maxBudgetMilliCredits;
+            const parsed: unknown = JSON.parse(await req.text());
+            if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+              const ctxVal = Reflect.get(parsed, 'context');
+              if (typeof ctxVal === 'object' && ctxVal !== null && !Array.isArray(ctxVal)) {
+                forwardedContext = Object.fromEntries(Object.entries(ctxVal));
+              }
+            }
+            return Response.json({ ok: true }, { status: 200 });
+          },
+        },
+      },
+    );
+    expect(workerChainRes.status).toBe(200);
+    expect(workerChainRes.headers.get('x-aiapp-root-call-id')).toBe('root_signed_99');
+    expect(forwardedContext?.['rootCallId']).toBe('root_signed_99');
+    expect(forwardedContext?.['maxBudgetMilliCredits']).toBe(20_000);
+    expect(forwardedRootCallId).toBe('root_signed_99');
+    expect(forwardedMaxBudget).toBe(20_000);
   } finally {
     db.close();
   }

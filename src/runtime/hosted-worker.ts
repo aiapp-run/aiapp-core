@@ -33,12 +33,16 @@ export interface HostedWorkerHandlerOptions {
         readonly origin?: string;
         readonly scopes?: readonly string[];
         readonly tenantId?: string;
+        readonly rootCallId?: string;
+        readonly maxBudgetMilliCredits?: number;
       } | null>
     | {
         readonly id: string;
         readonly origin?: string;
         readonly scopes?: readonly string[];
         readonly tenantId?: string;
+        readonly rootCallId?: string;
+        readonly maxBudgetMilliCredits?: number;
       }
     | null;
   readonly resolveCapabilityBinding?: (appId: string, bindings: HostedWorkerBindings) => unknown;
@@ -316,6 +320,8 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           readonly callerKind?: 'user' | 'agent';
           readonly agentConfirmed?: boolean;
           readonly agentAutoGrantSideEffects?: readonly ('read' | 'write' | 'destructive' | 'billing')[];
+          readonly rootCallId?: string;
+          readonly maxBudgetMilliCredits?: number;
         } | null = null;
         if (options.verifySession !== undefined) {
           verifiedUser = await options.verifySession(request);
@@ -333,6 +339,10 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
                 ...(verified.agentConfirmed !== undefined ? { agentConfirmed: verified.agentConfirmed } : {}),
                 ...(verified.agentAutoGrantSideEffects !== undefined
                   ? { agentAutoGrantSideEffects: verified.agentAutoGrantSideEffects }
+                  : {}),
+                ...(verified.rootCallId !== undefined ? { rootCallId: verified.rootCallId } : {}),
+                ...(verified.maxBudgetMilliCredits !== undefined
+                  ? { maxBudgetMilliCredits: verified.maxBudgetMilliCredits }
                   : {}),
               };
             }
@@ -379,6 +389,10 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           claimedUser: request.headers.get('x-aiapp-user'),
           claimedUserId: request.headers.get('x-aiapp-user-id'),
           callDepth,
+          ...(verifiedUser?.rootCallId !== undefined ? { rootCallId: verifiedUser.rootCallId } : {}),
+          ...(verifiedUser?.maxBudgetMilliCredits !== undefined
+            ? { maxBudgetMilliCredits: verifiedUser.maxBudgetMilliCredits }
+            : {}),
           catalog: new D1HostedCatalogFace(bindings.catalog),
           artifacts: createR2ArtifactFace(bindings.artifacts),
           loader: bindings.loader,

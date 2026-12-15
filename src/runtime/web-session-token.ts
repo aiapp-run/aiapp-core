@@ -12,6 +12,8 @@ export interface WebSessionUser {
   readonly callerKind?: WebSessionCallerKind;
   readonly agentConfirmed?: boolean;
   readonly agentAutoGrantSideEffects?: readonly ServiceSideEffect[];
+  readonly rootCallId?: string;
+  readonly maxBudgetMilliCredits?: number;
 }
 
 function isServiceSideEffect(value: unknown): value is ServiceSideEffect {
@@ -21,6 +23,7 @@ function isServiceSideEffect(value: unknown): value is ServiceSideEffect {
 const MAX_ORIGIN_LENGTH = 256;
 const MAX_TENANT_ID_LENGTH = 128;
 const CONTROL_CHAR_RE = /[\x00-\x1F\x7F]/;
+const ROOT_CALL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 function canonicalTenantId(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_TENANT_ID_LENGTH) return null;
@@ -118,6 +121,8 @@ export async function mintWebSessionToken(user: WebSessionUser, secret: string):
     callerKind?: WebSessionCallerKind;
     agentConfirmed?: boolean;
     agentAutoGrantSideEffects?: ServiceSideEffect[];
+    rootCallId?: string;
+    maxBudgetMilliCredits?: number;
   } = {
     id: user.id,
     scopes: [...user.scopes],
@@ -159,6 +164,22 @@ export async function mintWebSessionToken(user: WebSessionUser, secret: string):
       throw new Error('aiapp-core: WebSessionUser.agentAutoGrantSideEffects must contain valid ServiceSideEffect values');
     }
     payload.agentAutoGrantSideEffects = [...new Set(user.agentAutoGrantSideEffects)].sort();
+  }
+  if (user.rootCallId !== undefined) {
+    if (typeof user.rootCallId !== 'string' || !ROOT_CALL_ID_RE.test(user.rootCallId)) {
+      throw new Error('aiapp-core: WebSessionUser.rootCallId must match /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/');
+    }
+    payload.rootCallId = user.rootCallId;
+  }
+  if (user.maxBudgetMilliCredits !== undefined) {
+    if (
+      typeof user.maxBudgetMilliCredits !== 'number' ||
+      !Number.isSafeInteger(user.maxBudgetMilliCredits) ||
+      user.maxBudgetMilliCredits < 0
+    ) {
+      throw new Error('aiapp-core: WebSessionUser.maxBudgetMilliCredits must be a non-negative safe integer');
+    }
+    payload.maxBudgetMilliCredits = user.maxBudgetMilliCredits;
   }
   const payloadB64 = toBase64Url(UTF8_ENCODER.encode(JSON.stringify(payload)));
   const sigB64 = await signPayload(payloadB64, secret);
@@ -239,6 +260,24 @@ export async function verifyWebSessionToken(
     if (!Array.isArray(rawAutoGrants) || !rawAutoGrants.every(isServiceSideEffect)) return null;
     agentAutoGrantSideEffects = [...new Set(rawAutoGrants)].sort();
   }
+  const rawRootCallId = parsed['rootCallId'];
+  let rootCallId: string | undefined;
+  if (rawRootCallId !== undefined) {
+    if (typeof rawRootCallId !== 'string' || !ROOT_CALL_ID_RE.test(rawRootCallId)) return null;
+    rootCallId = rawRootCallId;
+  }
+  const rawMaxBudgetMilliCredits = parsed['maxBudgetMilliCredits'];
+  let maxBudgetMilliCredits: number | undefined;
+  if (rawMaxBudgetMilliCredits !== undefined) {
+    if (
+      typeof rawMaxBudgetMilliCredits !== 'number' ||
+      !Number.isSafeInteger(rawMaxBudgetMilliCredits) ||
+      rawMaxBudgetMilliCredits < 0
+    ) {
+      return null;
+    }
+    maxBudgetMilliCredits = rawMaxBudgetMilliCredits;
+  }
 
   return {
     id,
@@ -249,5 +288,7 @@ export async function verifyWebSessionToken(
     ...(callerKind !== undefined ? { callerKind } : {}),
     ...(agentConfirmed !== undefined ? { agentConfirmed } : {}),
     ...(agentAutoGrantSideEffects !== undefined ? { agentAutoGrantSideEffects } : {}),
+    ...(rootCallId !== undefined ? { rootCallId } : {}),
+    ...(maxBudgetMilliCredits !== undefined ? { maxBudgetMilliCredits } : {}),
   };
 }

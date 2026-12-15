@@ -547,6 +547,8 @@ export async function handleHostedServiceDispatchRequest(
           ...(input.verifiedUser.agentAutoGrantSideEffects !== undefined
             ? { agentAutoGrantSideEffects: input.verifiedUser.agentAutoGrantSideEffects }
             : {}),
+          rootCallId,
+          ...(input.maxBudgetMilliCredits !== undefined ? { maxBudgetMilliCredits: input.maxBudgetMilliCredits } : {}),
         },
         secret,
       );
