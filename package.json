@@ -16,6 +16,10 @@
       "types": "./dist/contracts/index.d.ts",
       "import": "./dist/contracts/index.js"
     },
+    "./contracts/billing": {
+      "types": "./dist/contracts/billing.d.ts",
+      "import": "./dist/contracts/billing.js"
+    },
     "./contracts/plugin-layers": {
       "types": "./dist/contracts/plugin-layers.d.ts",
       "import": "./dist/contracts/plugin-layers.js"

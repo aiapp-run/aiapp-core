@@ -97,4 +97,5 @@ export * from './release-manifest-sources.js';
 export * from './secrets.js';
 export * from './types.js';
 export * from './version-range.js';
+export * from './billing.js';
 export * from './versioning.js';
