@@ -204,4 +204,43 @@ test('createHttpBillingHostClient round-trips 200/402/404/409/503 and cancels no
     { ok: false, status: 503, code: 'billing_unavailable' },
   );
   assert.equal(cancelledNonJson, true);
+
+  const unsafeUrlClient = createHttpBillingHostClient({
+    async fetch(url) {
+      if (String(url).endsWith(BILLING_HOST_PATHS.balance)) {
+        return new Response(
+          JSON.stringify({
+            mode: 'metered',
+            availableMilliCredits: 500,
+            reservedMilliCredits: 0,
+            topupUrl: 'javascript:alert(1)',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          error: 'insufficient_credits',
+          shortfallMilliCredits: 100,
+          topupUrl: 'javascript:alert(1)',
+        }),
+        { status: 402, headers: { 'content-type': 'application/json' } },
+      );
+    },
+  });
+  assert.deepEqual(await unsafeUrlClient.getBalance({ userId: 'u1', appId: 'app1' }), {
+    mode: 'metered',
+    availableMilliCredits: 0,
+    reservedMilliCredits: 0,
+    topupUrl: null,
+  });
+  assert.deepEqual(
+    await unsafeUrlClient.reserve({ userId: 'u1', appId: 'app1', operationId: 'op_js', maxMilliCredits: 100, reason: 'gpu' }),
+    {
+      ok: false,
+      status: 402,
+      code: 'insufficient_credits',
+      shortfallMilliCredits: 100,
+    },
+  );
 });

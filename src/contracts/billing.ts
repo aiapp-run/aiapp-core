@@ -367,6 +367,10 @@ export function createFailClosedBillingHost(): BillingHostContract {
   };
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function cancelBody(res: Response): void {
   void res.body?.cancel().catch(() => {});
 }
@@ -419,8 +423,7 @@ async function readBoundedJsonRecord(res: Response): Promise<Record<string, unkn
   if (text.trim().length === 0) return null;
   try {
     const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-    return parsed as Record<string, unknown>;
+    return isPlainRecord(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -442,7 +445,19 @@ function readNullableUrlField(obj: Record<string, unknown>, key: string): string
   const val = obj[key];
   if (val === null) return null;
   if (typeof val !== 'string' || CONTROL_CHAR_RE.test(val) || val.length > 2048) return undefined;
-  return val;
+  try {
+    const parsed = new URL(val);
+    if (
+      (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') ||
+      parsed.username !== '' ||
+      parsed.password !== ''
+    ) {
+      return undefined;
+    }
+    return val;
+  } catch {
+    return undefined;
+  }
 }
 
 export function createHttpBillingHostClient(
