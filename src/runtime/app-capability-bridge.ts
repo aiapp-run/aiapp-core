@@ -6,6 +6,43 @@ const APP_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const MAX_KEY_LENGTH = 256;
 const MAX_VALUE_JSON_BYTES = 64 * 1024;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const DECLARED_CONTENT_LENGTH_RE = /^\d+$/;
+
+class CapabilityBridgeBodyTooLargeError extends Error {}
+
+async function readBoundedBridgeBody(request: Request, maxBytes: number): Promise<string> {
+  const declared = request.headers.get('content-length');
+  if (declared !== null) {
+    const trimmed = declared.trim();
+    if (!DECLARED_CONTENT_LENGTH_RE.test(trimmed)) {
+      throw new Error('invalid content-length header');
+    }
+    if (Number(trimmed) > maxBytes) {
+      throw new CapabilityBridgeBodyTooLargeError();
+    }
+  }
+  const reader = request.body?.getReader();
+  if (reader === undefined) return '';
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let total = 0;
+  let text = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new CapabilityBridgeBodyTooLargeError();
+    }
+    try {
+      text += decoder.decode(value, { stream: true });
+    } catch (error) {
+      await reader.cancel().catch(() => {});
+      throw error;
+    }
+  }
+  return text + decoder.decode();
+}
 
 function assertValidAppId(appId: string): string {
   if (!APP_ID_RE.test(appId)) {
@@ -206,12 +243,18 @@ export function createAppScopedCapabilityBridge(options: {
           : jsonResponse(200, { appId: scopedAppId, key: decodedKey, value });
       }
       if (method === 'PUT') {
-        const bodyText = await request.text();
         try {
+          const bodyText = await readBoundedBridgeBody(request, MAX_VALUE_JSON_BYTES);
           const parsed = parseSafeJson(bodyText);
           await put(decodedKey, parsed);
           return jsonResponse(200, { ok: true, appId: scopedAppId, key: decodedKey });
         } catch (err) {
+          if (err instanceof CapabilityBridgeBodyTooLargeError) {
+            return jsonResponse(413, {
+              error: 'value_too_large',
+              detail: `aiapp-core: capability bridge value exceeds ${String(MAX_VALUE_JSON_BYTES)} bytes`,
+            });
+          }
           return jsonResponse(400, { error: 'invalid_value', detail: err instanceof Error ? err.message : 'invalid' });
         }
       }

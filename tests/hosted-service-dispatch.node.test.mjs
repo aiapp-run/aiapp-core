@@ -411,3 +411,43 @@ test('appId-scoped capability bridge isolates storage between apps and rejects t
   await assert.rejects(() => appA.put('../escape', 'x'), /invalid capability bridge storage key/);
   await assert.rejects(() => appA.put('/leading', 'x'), /invalid capability bridge storage key/);
 });
+
+test('appId-scoped capability bridge fetch bounds PUT body to 64 KiB and rejects malformed JSON', async () => {
+  const store = new InMemoryAppScopedKvStore();
+  const appA = createAppScopedCapabilityBridge({ appId: 'app-a', store });
+
+  const okPut = await appA.fetch(
+    new Request('https://bridge.internal/kv/test', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ok: true }),
+    }),
+  );
+  assert.equal(okPut.status, 200);
+  const okGet = await appA.fetch(new Request('https://bridge.internal/kv/test', { method: 'GET' }));
+  assert.equal(okGet.status, 200);
+  const getJson = await okGet.json();
+  assert.deepEqual(getJson.value, { ok: true });
+
+  const oversizedPut = await appA.fetch(
+    new Request('https://bridge.internal/kv/test', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pad: 'a'.repeat(70 * 1024) }),
+    }),
+  );
+  assert.equal(oversizedPut.status, 413);
+  const oversizedJson = await oversizedPut.json();
+  assert.equal(oversizedJson.error, 'value_too_large');
+
+  const badPut = await appA.fetch(
+    new Request('https://bridge.internal/kv/test', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: '{invalid-json',
+    }),
+  );
+  assert.equal(badPut.status, 400);
+  const badJson = await badPut.json();
+  assert.equal(badJson.error, 'invalid_value');
+});
