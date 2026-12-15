@@ -389,6 +389,18 @@ export async function handleHostedServiceDispatchRequest(
     return refusalResponse('service_ref_not_found', `service alias ${input.alias} is not declared`, 404);
   }
 
+  if (input.rootCallId !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(input.rootCallId)) {
+    return refusalResponse('invalid_root_call_id', 'invalid root call id', 400);
+  }
+  if (
+    input.maxBudgetMilliCredits !== undefined &&
+    (typeof input.maxBudgetMilliCredits !== 'number' ||
+      !Number.isSafeInteger(input.maxBudgetMilliCredits) ||
+      input.maxBudgetMilliCredits < 0)
+  ) {
+    return refusalResponse('invalid_budget_envelope', 'invalid maxBudgetMilliCredits', 400);
+  }
+
   const callId = crypto.randomUUID();
   const rootCallId = input.rootCallId ?? callId;
   const billingPayer = billingPayerForPolicy(serviceRef.billingPolicy);

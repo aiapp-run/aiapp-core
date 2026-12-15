@@ -962,6 +962,116 @@ test('default hostedWorker resolves STATEFUL_WORKER_* Service Bindings from env 
     expect(seenContext?.['rootCallId']).toBe('root_chain_42');
     expect(seenContext?.['billingPayer']).toBe('app_sponsor_pool');
     expect(seenContext?.['maxBudgetMilliCredits']).toBe(15_000);
+
+    // Reject invalid rootCallId (CRLF injection) and negative maxBudgetMilliCredits with 400
+    const badRootRes = await handleHostedServiceDispatchRequest({
+      url: 'https://caller.example/service/svc',
+      method: 'POST',
+      alias: 'svc',
+      bodyText: JSON.stringify({ op: 'ping' }),
+      verifiedUser: { id: 'usr_env_1', scopes: ['svc:read'], callerKind: 'user' },
+      rootCallId: 'bad\r\nid',
+      catalog: {
+        async resolveEntry() {
+          return {
+            status: 'ok',
+            appId: 'caller-app',
+            releaseId: 'rel_caller',
+            environment: 'production',
+            canonicalOrigin: 'https://caller.example',
+            publicOrigins: ['https://caller.example'],
+            hostDepsRevoked: false,
+            artifacts: [],
+            serviceRefs: [
+              {
+                alias: 'svc',
+                providerAppId: 'custom-stateful-app',
+                exportName: 'run',
+                interfaceVersion: 1,
+                scopes: ['svc:read'],
+              },
+            ],
+          };
+        },
+        async resolveManagedService() {
+          return { status: 'not-found' };
+        },
+      },
+      artifacts: { async loadArtifact() { return null; } },
+      loader: null,
+      resolveStatefulWorker: () => null,
+    });
+    expect(badRootRes.status).toBe(400);
+
+    const badBudgetRes = await handleHostedServiceDispatchRequest({
+      url: 'https://caller.example/service/svc',
+      method: 'POST',
+      alias: 'svc',
+      bodyText: JSON.stringify({ op: 'ping' }),
+      verifiedUser: { id: 'usr_env_1', scopes: ['svc:read'], callerKind: 'user' },
+      rootCallId: 'root_ok_1',
+      maxBudgetMilliCredits: -5,
+      catalog: {
+        async resolveEntry() {
+          return {
+            status: 'ok',
+            appId: 'caller-app',
+            releaseId: 'rel_caller',
+            environment: 'production',
+            canonicalOrigin: 'https://caller.example',
+            publicOrigins: ['https://caller.example'],
+            hostDepsRevoked: false,
+            artifacts: [],
+            serviceRefs: [
+              {
+                alias: 'svc',
+                providerAppId: 'custom-stateful-app',
+                exportName: 'run',
+                interfaceVersion: 1,
+                scopes: ['svc:read'],
+              },
+            ],
+          };
+        },
+        async resolveManagedService() {
+          return { status: 'not-found' };
+        },
+      },
+      artifacts: { async loadArtifact() { return null; } },
+      loader: null,
+      resolveStatefulWorker: () => null,
+    });
+    expect(badBudgetRes.status).toBe(400);
+
+    // parseCompositionLock + D1HostedCatalogFace round-trip serviceRefs[].billingPolicy
+    const billingServiceRefs = [
+      {
+        alias: 'llm',
+        providerAppId: 'domon-llm-relay',
+        exportName: 'dispatch',
+        interfaceVersion: 1,
+        scopes: ['llm:call'],
+        sideEffect: 'write',
+        billingPolicy: 'app_sponsor_pool',
+      },
+    ];
+    const parsedLock = parseCompositionLock({
+      schemaVersion: 1,
+      kernel: { name: 'aiapp-core', version: '0.1.0' },
+      app: { id: 'billing-roundtrip-app', environment: 'local', domains: ['http://localhost:19999'] },
+      plugins: [],
+      hostInterfaceVersion: 1,
+      artifacts: [{ role: 'index-html', digest: `sha256:${'a'.repeat(64)}`, mediaType: 'text/html', byteSize: 10 }],
+      serviceRefs: billingServiceRefs,
+    });
+    expect(parsedLock.serviceRefs?.[0]?.billingPolicy).toBe('app_sponsor_pool');
+
+    seed('billing-roundtrip-app', 'http://localhost:19999', billingServiceRefs);
+    const resolvedFromD1 = await new D1HostedCatalogFace(d1).resolveEntry('http://localhost:19999');
+    expect(resolvedFromD1.status).toBe('ok');
+    if (resolvedFromD1.status === 'ok') {
+      expect(resolvedFromD1.serviceRefs?.[0]?.billingPolicy).toBe('app_sponsor_pool');
+    }
   } finally {
     db.close();
   }

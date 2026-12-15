@@ -56,6 +56,7 @@ import {
   isValidPublicPagePath,
   resolveOriginAdmission,
 } from './validate.js';
+import type { ServiceBillingPolicy } from './billing.js';
 import type {
   AppAssembledExportRef,
   AppDeclaration,
@@ -1307,6 +1308,15 @@ function parseServiceRefs(input: unknown, where: string): AppServiceRef[] {
     const scopes = obj.scopes === undefined ? undefined : parseServiceRefScopes(obj.scopes, `${itemWhere}.scopes`);
     const sideEffect =
       obj.sideEffect === undefined ? undefined : expectServiceSideEffect(obj.sideEffect, `${itemWhere}.sideEffect`);
+    let billingPolicy: ServiceBillingPolicy | undefined;
+    if (obj.billingPolicy !== undefined) {
+      if (obj.billingPolicy !== 'caller_pays' && obj.billingPolicy !== 'app_sponsor_pool') {
+        throw new ContractError(
+          `${itemWhere}.billingPolicy: expected "caller_pays" or "app_sponsor_pool", got ${fmt(obj.billingPolicy)}`,
+        );
+      }
+      billingPolicy = obj.billingPolicy;
+    }
     return {
       alias,
       providerAppId,
@@ -1314,6 +1324,7 @@ function parseServiceRefs(input: unknown, where: string): AppServiceRef[] {
       interfaceVersion,
       ...(scopes !== undefined ? { scopes } : {}),
       ...(sideEffect !== undefined ? { sideEffect } : {}),
+      ...(billingPolicy !== undefined ? { billingPolicy } : {}),
     };
   });
 }

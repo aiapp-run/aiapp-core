@@ -10,6 +10,8 @@
  * - host artifact      -> HostModule (default export shape, documentation only)
  */
 
+import type { ServiceBillingPolicy } from './billing.js';
+
 /** Content digest: `"sha256:"` followed by 64 lowercase hex characters. */
 export type Digest = string;
 
@@ -237,6 +239,7 @@ export interface AppServiceRef {
   interfaceVersion: number;
   scopes?: readonly string[];
   sideEffect?: ServiceSideEffect;
+  billingPolicy?: ServiceBillingPolicy;
 }
 
 /**

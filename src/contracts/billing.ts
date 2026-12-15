@@ -772,8 +772,9 @@ export function createBudgetedBillingHost(
       const effectivePayer = resolveEffectivePayer(parsed.payer);
       const key = operationKey(parsed.appId, parsed.operationId);
       const existing = ledger.get(key);
+      const previousEntry = existing !== undefined ? { ...existing } : undefined;
+      const committed = totalCommittedMilliCredits();
       if (existing === undefined || existing.released === true) {
-        const committed = totalCommittedMilliCredits();
         if (committed + parsed.maxMilliCredits > maxBudgetMilliCredits) {
           const remaining = Math.max(0, maxBudgetMilliCredits - committed);
           return {
@@ -783,14 +784,42 @@ export function createBudgetedBillingHost(
             shortfallMilliCredits: parsed.maxMilliCredits - remaining,
           };
         }
-      }
-      const res = await inner.reserve({
-        ...parsed,
-        rootCallId,
-        ...(effectivePayer !== undefined ? { payer: effectivePayer } : {}),
-      });
-      if (res.ok && (existing === undefined || existing.released === true)) {
         ledger.set(key, { reserved: parsed.maxMilliCredits });
+      } else if (parsed.maxMilliCredits > existing.reserved) {
+        const currentWeight = existing.settled ?? existing.reserved;
+        if (committed - currentWeight + parsed.maxMilliCredits > maxBudgetMilliCredits) {
+          const remaining = Math.max(0, maxBudgetMilliCredits - (committed - currentWeight));
+          return {
+            ok: false,
+            status: 402,
+            code: 'insufficient_credits',
+            shortfallMilliCredits: parsed.maxMilliCredits - remaining,
+          };
+        }
+        ledger.set(key, { ...existing, reserved: parsed.maxMilliCredits });
+      }
+
+      const rollback = (): void => {
+        if (previousEntry === undefined) {
+          ledger.delete(key);
+        } else {
+          ledger.set(key, previousEntry);
+        }
+      };
+
+      let res: BillingReserveResult;
+      try {
+        res = await inner.reserve({
+          ...parsed,
+          rootCallId,
+          ...(effectivePayer !== undefined ? { payer: effectivePayer } : {}),
+        });
+      } catch (err) {
+        rollback();
+        throw err;
+      }
+      if (!res.ok) {
+        rollback();
       }
       return res;
     },

@@ -112,6 +112,7 @@ function mapServiceRefs(lock: ReturnType<typeof parseLockContractJson>): readonl
     interfaceVersion: ref.interfaceVersion,
     ...(ref.scopes !== undefined ? { scopes: [...ref.scopes] } : {}),
     ...(ref.sideEffect !== undefined ? { sideEffect: ref.sideEffect } : {}),
+    ...(ref.billingPolicy !== undefined ? { billingPolicy: ref.billingPolicy } : {}),
   }));
 }
 

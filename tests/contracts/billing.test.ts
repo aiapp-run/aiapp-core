@@ -389,3 +389,89 @@ test('billingPayerForPolicy and createBudgetedBillingHost enforce rootCallId bud
     ContractError,
   );
 });
+
+test('createBudgetedBillingHost prevents concurrent TOCTOU overrun and rolls back on inner failure', async () => {
+  let innerReserveCalls = 0;
+  let shouldFailNext = false;
+  const asyncHost = {
+    async getBalance() {
+      return { mode: 'metered' as const, availableMilliCredits: 100_000, reservedMilliCredits: 0, topupUrl: null };
+    },
+    async quote(input: { estimatedMilliCredits: number }) {
+      return { mode: 'metered' as const, estimatedMilliCredits: input.estimatedMilliCredits, sufficient: true, availableMilliCredits: 100_000, shortfallMilliCredits: 0, topupUrl: null };
+    },
+    async reserve(input: { maxMilliCredits: number }) {
+      innerReserveCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      if (shouldFailNext) {
+        shouldFailNext = false;
+        return { ok: false as const, status: 503 as const, code: 'billing_unavailable' as const };
+      }
+      return {
+        ok: true as const,
+        mode: 'metered' as const,
+        reservedMilliCredits: input.maxMilliCredits,
+        alreadyReserved: false,
+        availableMilliCredits: 100_000 - input.maxMilliCredits,
+      };
+    },
+    async settle(input: { actualMilliCredits: number }) {
+      return {
+        ok: true as const,
+        mode: 'metered' as const,
+        chargedMilliCredits: input.actualMilliCredits,
+        refundedMilliCredits: 0,
+        alreadySettled: false,
+        availableMilliCredits: 100_000 - input.actualMilliCredits,
+      };
+    },
+    async release() {
+      return {
+        ok: true as const,
+        mode: 'metered' as const,
+        releasedMilliCredits: 0,
+        alreadyReleased: false,
+        availableMilliCredits: 100_000,
+      };
+    },
+  };
+
+  const budgeted = createBudgetedBillingHost(asyncHost, {
+    rootCallId: 'root_concurrent_1',
+    maxBudgetMilliCredits: 12_000,
+  });
+
+  // Two concurrent 8,000 reservations on a 12,000 envelope -> only 1 passes, 2nd fails 402 without hitting inner
+  const [resA, resB] = await Promise.all([
+    budgeted.reserve({ userId: 'u1', appId: 'app1', operationId: 'op_a', maxMilliCredits: 8_000, reason: 'concurrent A' }),
+    budgeted.reserve({ userId: 'u1', appId: 'app1', operationId: 'op_b', maxMilliCredits: 8_000, reason: 'concurrent B' }),
+  ]);
+  assert.equal(resA.ok, true);
+  assert.deepEqual(resB, {
+    ok: false,
+    status: 402,
+    code: 'insufficient_credits',
+    shortfallMilliCredits: 4_000,
+  });
+  assert.equal(innerReserveCalls, 1);
+
+  // Failed inner.reserve (503) rolls back the remaining 4,000 slot so a subsequent 4,000 reserve succeeds
+  shouldFailNext = true;
+  const failedReserve = await budgeted.reserve({
+    userId: 'u1',
+    appId: 'app1',
+    operationId: 'op_c',
+    maxMilliCredits: 4_000,
+    reason: 'inner 503 rollback',
+  });
+  assert.deepEqual(failedReserve, { ok: false, status: 503, code: 'billing_unavailable' });
+
+  const recoveredReserve = await budgeted.reserve({
+    userId: 'u1',
+    appId: 'app1',
+    operationId: 'op_d',
+    maxMilliCredits: 4_000,
+    reason: 'after rollback',
+  });
+  assert.equal(recoveredReserve.ok, true);
+});
