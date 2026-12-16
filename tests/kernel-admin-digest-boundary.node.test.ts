@@ -17,6 +17,7 @@ import { ContractError } from '../src/contracts/index.js';
 import {
   getKernelStatus,
   listDshKernelBases,
+  prepareDshKernel,
   readActiveExecutionTarget,
   readDshKernelBase,
   runMigrations,
@@ -240,4 +241,24 @@ test('readDshKernelBase fails closed with ContractError on corrupt sdk_sha256 be
       }),
     /sdkSha256.*sha256:/i,
   );
+});
+
+test('prepareDshKernel and verifyExecutionTarget succeed for 0.3.0-rc.2', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'aiapp-core-kernel-030rc2-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dbPath = path.join(dir, 'control.sqlite');
+  const workDir = path.join(dir, 'work');
+
+  const prepared = prepareDshKernel({
+    dbPath,
+    workDir,
+    version: '0.3.0-rc.2',
+  });
+  assert.equal(prepared.version, '0.3.0-rc.2');
+  const verified = verifyExecutionTarget({
+    dbPath,
+    version: '0.3.0-rc.2',
+    targetHost: 'cloudflare-workers',
+  });
+  assert.equal(verified.ok, true);
 });

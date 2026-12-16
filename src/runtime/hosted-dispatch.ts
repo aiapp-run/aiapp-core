@@ -102,7 +102,27 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
     },
 
     async recordHostingUsage(usage) {
-      const observedAt = Date.now();
+      const events: Array<{ eventId: string; kind: string; quantity: number }> = [
+        {
+          eventId: `${usage.eventId}-req`,
+          kind: 'requests',
+          quantity: Math.max(1, Math.trunc(usage.requests)),
+        },
+      ];
+      if (usage.computeMs >= 1) {
+        events.push({
+          eventId: `${usage.eventId}-cpu`,
+          kind: 'compute_milliseconds',
+          quantity: Math.trunc(usage.computeMs),
+        });
+      }
+      if (usage.egressBytes >= 1) {
+        events.push({
+          eventId: `${usage.eventId}-egr`,
+          kind: 'egress_bytes',
+          quantity: Math.trunc(usage.egressBytes),
+        });
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       let res: Response;
@@ -117,26 +137,7 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           body: JSON.stringify({
             appId: usage.appId,
             batchKey: usage.eventId,
-            events: [
-              {
-                eventId: `${usage.eventId}-req`,
-                kind: 'requests',
-                quantity: usage.requests,
-                observedAt,
-              },
-              {
-                eventId: `${usage.eventId}-cpu`,
-                kind: 'compute_milliseconds',
-                quantity: usage.computeMs,
-                observedAt,
-              },
-              {
-                eventId: `${usage.eventId}-egr`,
-                kind: 'egress_bytes',
-                quantity: usage.egressBytes,
-                observedAt,
-              },
-            ],
+            events,
           }),
           signal: controller.signal,
         });

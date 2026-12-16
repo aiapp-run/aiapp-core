@@ -195,14 +195,38 @@ test('createStoreHostedSponsorGate wires hosting-gate pre-check (402) and meter/
   const chargePayload = seenCalls[2]?.body;
   assert.equal(chargePayload?.['appId'], PLUGIN_ID);
   assert.equal(chargePayload?.['batchKey'], 'evt-batch-1');
-  const events = chargePayload?.['events'] as Array<{ kind: string; quantity: number }>;
+  const events = chargePayload?.['events'] as Array<Record<string, unknown>>;
   assert.deepEqual(
-    events.map((e) => ({ kind: e.kind, quantity: e.quantity })),
+    events.map((e) => Object.keys(e).sort()),
+    [
+      ['eventId', 'kind', 'quantity'],
+      ['eventId', 'kind', 'quantity'],
+      ['eventId', 'kind', 'quantity'],
+    ],
+  );
+  assert.deepEqual(
+    events.map((e) => ({ kind: e['kind'], quantity: e['quantity'] })),
     [
       { kind: 'requests', quantity: 1 },
       { kind: 'compute_milliseconds', quantity: 12 },
       { kind: 'egress_bytes', quantity: 64 },
     ],
+  );
+
+  // Zero-quantity dimensions are omitted so Store's quantity >= 1 rule holds
+  const zeroDim = await gate.recordHostingUsage({
+    appId: PLUGIN_ID,
+    eventId: 'evt-batch-zero',
+    requests: 1,
+    computeMs: 0,
+    egressBytes: 0,
+  });
+  assert.deepEqual(zeroDim, { ok: true });
+  const zeroPayload = seenCalls[3]?.body;
+  const zeroEvents = zeroPayload?.['events'] as Array<Record<string, unknown>>;
+  assert.deepEqual(
+    zeroEvents.map((e) => ({ kind: e['kind'], quantity: e['quantity'] })),
+    [{ kind: 'requests', quantity: 1 }],
   );
 
   chargeStatus = 402;
