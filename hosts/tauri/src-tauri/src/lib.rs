@@ -4,6 +4,7 @@ pub mod fs_desktop;
 pub mod fs_ios;
 pub mod grant_registry;
 pub mod platform_fs;
+pub mod reverse_rpc;
 pub mod scoped_dir;
 pub mod tray_menu;
 
@@ -67,6 +68,7 @@ pub struct HostCapabilitiesResponse {
     pub supports_scoped_dir_rw: bool,
     pub supports_clipboard: bool,
     pub supports_tray_menu: bool,
+    pub supports_reverse_rpc: bool,
     pub build_mode: &'static str,
     pub has_test_harness_commands: bool,
     pub bridge_wired: bool,
@@ -244,11 +246,52 @@ fn get_host_capabilities() -> HostCapabilitiesResponse {
         supports_scoped_dir_rw: true,
         supports_clipboard: true,
         supports_tray_menu: true,
+        supports_reverse_rpc: true,
         build_mode: "normal",
         has_test_harness_commands: false,
         bridge_wired: true,
         bridge_mode: active_bridge_mode(),
     }
+}
+
+#[tauri::command]
+fn select_scoped_dir(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<SelectFileResponse, NativeFsError> {
+    let adapter = fs_desktop::DesktopFsAdapter;
+    let platform = adapter.platform_name().to_string();
+    match adapter.pick_directory()? {
+        None => Ok(SelectFileResponse::Cancelled { platform }),
+        Some(dir_path) => {
+            let display_name = dir_path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned());
+            let dir_ref = state
+                .dir_registry
+                .mint(window.label(), DEFAULT_APP_SCOPE, dir_path)?;
+            Ok(SelectFileResponse::Selected {
+                handle: dir_ref,
+                display_name,
+                platform,
+            })
+        }
+    }
+}
+
+#[tauri::command]
+fn dispatch_reverse_rpc_frame(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    request: reverse_rpc::ReverseRpcRequest,
+) -> reverse_rpc::ReverseRpcResponse {
+    reverse_rpc::dispatch_reverse_rpc_request(
+        request,
+        window.label(),
+        DEFAULT_APP_SCOPE,
+        &state.dir_registry,
+        &DesktopClipboardAdapter,
+    )
 }
 
 #[tauri::command]
@@ -394,6 +437,8 @@ pub fn run() {
             release_scoped_file,
             get_host_capabilities,
             update_window_status_title,
+            select_scoped_dir,
+            dispatch_reverse_rpc_frame,
             list_scoped_dir,
             read_scoped_dir_file,
             write_scoped_dir_file,

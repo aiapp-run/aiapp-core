@@ -200,6 +200,54 @@ pub fn pick_file() -> Result<Option<NativeFileSelection>, NativeFsError> {
     }
 }
 
+pub fn pick_directory() -> Result<Option<PathBuf>, NativeFsError> {
+    let display = std::env::var_os("DISPLAY");
+    let wayland = std::env::var_os("WAYLAND_DISPLAY");
+    if !has_display_env(display.as_deref(), wayland.as_deref()) {
+        return Err(linux_err(
+            NativeFsErrorCode::PickerUnavailable,
+            "no graphical display available (DISPLAY and WAYLAND_DISPLAY are unset)",
+        ));
+    }
+
+    let candidates: &[(&str, &[&str])] = &[
+        ("zenity", &["--file-selection", "--directory"]),
+        ("kdialog", &["--getexistingdirectory"]),
+    ];
+    for (bin, args) in candidates {
+        match Command::new(bin).args(*args).output() {
+            Ok(out) => {
+                if out.status.success() {
+                    let chosen = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if chosen.is_empty() {
+                        return Ok(None);
+                    }
+                    return Ok(Some(PathBuf::from(chosen)));
+                }
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                if is_fatal_picker_stderr(&stderr) {
+                    return Err(linux_err(
+                        NativeFsErrorCode::PickerUnavailable,
+                        format!("{bin} directory picker failed: {}", stderr.trim()),
+                    ));
+                }
+                return Ok(None);
+            }
+            Err(err) if err.kind() == ErrorKind::NotFound => continue,
+            Err(err) => {
+                return Err(linux_err(
+                    NativeFsErrorCode::PickerUnavailable,
+                    format!("failed to invoke {bin}: {err}"),
+                ));
+            }
+        }
+    }
+    Err(linux_err(
+        NativeFsErrorCode::PickerUnavailable,
+        "neither zenity nor kdialog is installed for directory selection",
+    ))
+}
+
 pub fn read_authorized(target: &AuthorizedTarget) -> Result<Vec<u8>, NativeFsError> {
     match target {
         AuthorizedTarget::DesktopPath { path } => {

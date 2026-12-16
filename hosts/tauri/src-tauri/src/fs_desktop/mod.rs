@@ -11,6 +11,23 @@ use crate::platform_fs::NativeFsErrorCode;
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DesktopFsAdapter;
 
+impl DesktopFsAdapter {
+    pub fn pick_directory(&self) -> Result<Option<std::path::PathBuf>, NativeFsError> {
+        #[cfg(target_os = "linux")]
+        {
+            linux::pick_directory()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Err(NativeFsError {
+                code: NativeFsErrorCode::Unsupported,
+                platform: self.platform_name().to_string(),
+                message: "desktop directory picker is only supported on Linux in this build".to_string(),
+            })
+        }
+    }
+}
+
 impl PlatformFsAdapter for DesktopFsAdapter {
     fn platform_name(&self) -> &'static str {
         #[cfg(target_os = "linux")]
