@@ -60,6 +60,7 @@ export interface BillingReserveRequest {
   readonly reason: string;
   readonly payer?: BillingPayer;
   readonly rootCallId?: string;
+  readonly maxBudgetMilliCredits?: number;
 }
 
 export type BillingReserveResult =
@@ -73,7 +74,7 @@ export type BillingReserveResult =
   | {
       readonly ok: false;
       readonly status: 402 | 409 | 503;
-      readonly code: 'insufficient_credits' | 'amount_mismatch' | 'billing_unavailable';
+      readonly code: 'insufficient_credits' | 'budget_exceeded' | 'amount_mismatch' | 'billing_unavailable';
       readonly shortfallMilliCredits?: number;
       readonly topupUrl?: string | null;
     };
@@ -182,6 +183,7 @@ const RESERVE_FIELDS = [
   'reason',
   'payer',
   'rootCallId',
+  'maxBudgetMilliCredits',
 ] as const;
 const SETTLE_FIELDS = [
   'userId',
@@ -235,6 +237,10 @@ export function parseBillingReserveRequest(
   const payer = parseOptionalPayer(obj['payer'], `${where}.payer`);
   const rootCallId =
     obj['rootCallId'] === undefined ? undefined : expectSafeId(obj['rootCallId'], `${where}.rootCallId`);
+  const maxBudgetMilliCredits =
+    obj['maxBudgetMilliCredits'] === undefined
+      ? undefined
+      : expectNonNegativeSafeInt(obj['maxBudgetMilliCredits'], `${where}.maxBudgetMilliCredits`);
   return {
     userId: expectSafeId(obj['userId'], `${where}.userId`),
     appId: expectSafeId(obj['appId'], `${where}.appId`),
@@ -243,6 +249,7 @@ export function parseBillingReserveRequest(
     reason: expectReason(obj['reason'], `${where}.reason`),
     ...(payer !== undefined ? { payer } : {}),
     ...(rootCallId !== undefined ? { rootCallId } : {}),
+    ...(maxBudgetMilliCredits !== undefined ? { maxBudgetMilliCredits } : {}),
   };
 }
 
@@ -608,10 +615,14 @@ export function createHttpBillingHostClient(
         const shortfall =
           res.body !== null ? readSafeIntField(res.body, 'shortfallMilliCredits') ?? undefined : undefined;
         const topupUrl = res.body !== null ? readNullableUrlField(res.body, 'topupUrl') : undefined;
+        const code =
+          res.body !== null && res.body['error'] === 'budget_exceeded'
+            ? 'budget_exceeded'
+            : 'insufficient_credits';
         return {
           ok: false,
           status: 402,
-          code: 'insufficient_credits',
+          code,
           ...(shortfall !== undefined ? { shortfallMilliCredits: shortfall } : {}),
           ...(topupUrl !== undefined ? { topupUrl } : {}),
         };

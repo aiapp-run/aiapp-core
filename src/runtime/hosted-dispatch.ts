@@ -47,7 +47,7 @@ export interface HostedSponsorGate {
     readonly requests: number;
     readonly computeMs: number;
     readonly egressBytes: number;
-  }): Promise<{ readonly ok: true } | { readonly ok: false; readonly status: 402; readonly error: string }>;
+  }): Promise<{ readonly ok: true } | { readonly ok: false; readonly status: 402 | 503; readonly error: string }>;
 }
 
 export interface StoreHostedSponsorGateOptions {
@@ -142,13 +142,16 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           signal: controller.signal,
         });
       } catch {
-        return { ok: false, status: 402, error: 'sponsor_pool_exhausted' };
+        return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
       } finally {
         clearTimeout(timer);
       }
       if (!res.ok) {
         await res.body?.cancel().catch(() => {});
-        return { ok: false, status: 402, error: 'sponsor_pool_exhausted' };
+        if (res.status === 402) {
+          return { ok: false, status: 402, error: 'sponsor_pool_exhausted' };
+        }
+        return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
       }
       await res.body?.cancel().catch(() => {});
       return { ok: true };
