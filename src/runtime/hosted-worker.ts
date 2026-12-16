@@ -3,9 +3,11 @@ import { D1AppScopedKvStore } from './app-capability-bridge.js';
 import { D1HostedCatalogFace, type D1DatabaseLike } from './d1-catalog.js';
 import { parseFrameEmbeddingPolicy, type FrameEmbeddingPolicy } from './frame-policy.js';
 import {
+  createStoreHostedSponsorGate,
   handleHostedDispatchRequest,
   handleHostedServiceDispatchRequest,
   type HostedLoaderBinding,
+  type HostedSponsorGate,
   type HostedStatefulWorkerBinding,
 } from './hosted-dispatch.js';
 import { handleHostedRequest, type HostedResponse } from './hosted-entry.js';
@@ -20,11 +22,17 @@ export interface HostedWorkerEnv {
   readonly AIAPP_SESSION_SECRET?: string;
   readonly HOSTED_ORIGIN_SCHEME?: 'https' | 'http';
   readonly HOSTED_FRAME_POLICY_JSON?: string;
+  readonly HOSTED_METER_ORIGIN?: string;
+  readonly STORE_ORIGIN?: string;
+  readonly AIAPP_BILLING_SERVICE_TOKEN?: string;
+  readonly STORE_SERVICE?: { fetch(request: Request): Promise<Response> };
   readonly [binding: `STATEFUL_WORKER_${string}`]: unknown;
 }
 
 export interface HostedWorkerHandlerOptions {
   readonly framePolicy?: FrameEmbeddingPolicy;
+  readonly sponsorGate?: HostedSponsorGate;
+  readonly fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   readonly verifySession?: (
     request: Request,
   ) =>
@@ -63,6 +71,9 @@ export type HostedWorkerBindings = {
   readonly sessionSecret: string | undefined;
   readonly scheme: HostedOriginScheme;
   readonly framePolicyJson: string | undefined;
+  readonly hostedMeterOrigin: string | undefined;
+  readonly billingServiceToken: string | undefined;
+  readonly storeService: { fetch(request: Request): Promise<Response> } | undefined;
 };
 
 const HOSTED_HOST_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -141,6 +152,19 @@ function parseBindings(value: unknown): HostedWorkerBindings | null {
   const sessionSecretInput = value['AIAPP_SESSION_SECRET'];
   if (sessionSecretInput !== undefined && typeof sessionSecretInput !== 'string') return null;
 
+  const meterOriginRaw = value['HOSTED_METER_ORIGIN'] ?? value['STORE_ORIGIN'];
+  if (meterOriginRaw !== undefined && typeof meterOriginRaw !== 'string') return null;
+  const hostedMeterOrigin =
+    typeof meterOriginRaw === 'string' && meterOriginRaw.trim().length > 0 ? meterOriginRaw.trim() : undefined;
+
+  const billingTokenRaw = value['AIAPP_BILLING_SERVICE_TOKEN'];
+  if (billingTokenRaw !== undefined && typeof billingTokenRaw !== 'string') return null;
+  const billingServiceToken =
+    typeof billingTokenRaw === 'string' && billingTokenRaw.trim().length > 0 ? billingTokenRaw.trim() : undefined;
+
+  const storeServiceRaw = value['STORE_SERVICE'];
+  const storeService = isFetcherLike(storeServiceRaw) ? storeServiceRaw : undefined;
+
   return {
     catalog,
     artifacts,
@@ -148,6 +172,9 @@ function parseBindings(value: unknown): HostedWorkerBindings | null {
     sessionSecret: sessionSecretInput,
     scheme,
     framePolicyJson: framePolicyJsonInput,
+    hostedMeterOrigin,
+    billingServiceToken,
+    storeService,
   };
 }
 
@@ -423,6 +450,19 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
             return errorSecurityResponse(400, 'aiapp-core: dispatch request rejected\n');
           }
         }
+        const effectiveSponsorGate =
+          options.sponsorGate ??
+          (bindings.hostedMeterOrigin !== undefined && bindings.billingServiceToken !== undefined
+            ? createStoreHostedSponsorGate({
+                origin: bindings.hostedMeterOrigin,
+                serviceToken: bindings.billingServiceToken,
+                ...(bindings.storeService !== undefined
+                  ? { fetchImpl: (targetUrl, init) => bindings.storeService!.fetch(new Request(targetUrl, init)) }
+                  : options.fetch !== undefined
+                    ? { fetchImpl: options.fetch }
+                    : {}),
+              })
+            : undefined);
         const outcome = await handleHostedDispatchRequest({
           method: request.method,
           url,
@@ -430,6 +470,7 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           catalog: new D1HostedCatalogFace(bindings.catalog),
           artifacts: createR2ArtifactFace(bindings.artifacts),
           loader: bindings.loader,
+          ...(effectiveSponsorGate !== undefined ? { sponsorGate: effectiveSponsorGate } : {}),
         });
         return toResponse(outcome);
       }

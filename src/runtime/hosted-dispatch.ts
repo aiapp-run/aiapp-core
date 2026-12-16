@@ -50,6 +50,111 @@ export interface HostedSponsorGate {
   }): Promise<{ readonly ok: true } | { readonly ok: false; readonly status: 402; readonly error: string }>;
 }
 
+export interface StoreHostedSponsorGateOptions {
+  readonly origin: string;
+  readonly serviceToken: string;
+  readonly fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>;
+  readonly timeoutMs?: number;
+}
+
+export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOptions): HostedSponsorGate {
+  const baseOrigin = options.origin.replace(/\/+$/, '');
+  const fetchFn = options.fetchImpl ?? ((input: string, init?: RequestInit) => fetch(input, init));
+  const timeoutMs = options.timeoutMs ?? 10_000;
+
+  return {
+    async checkSponsorPool(appId: string) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let res: Response;
+      try {
+        res = await fetchFn(`${baseOrigin}/api/hosted-apps/hosting-gate/${encodeURIComponent(appId)}`, {
+          method: 'GET',
+          headers: {
+            accept: 'application/json',
+            'x-aiapp-billing-service-token': options.serviceToken,
+          },
+          signal: controller.signal,
+        });
+      } catch {
+        return { allowed: false, balanceMilliCredits: 0 };
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        return { allowed: false, balanceMilliCredits: 0 };
+      }
+      try {
+        const text = await res.text();
+        const parsed = parseSafeJson(text);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          return { allowed: false, balanceMilliCredits: 0 };
+        }
+        const allowed = Reflect.get(parsed, 'allowed') === true;
+        const rawBal = Reflect.get(parsed, 'balanceMilliCredits');
+        const balanceMilliCredits =
+          typeof rawBal === 'number' && Number.isSafeInteger(rawBal) && rawBal >= 0 ? rawBal : 0;
+        return { allowed, balanceMilliCredits };
+      } catch {
+        return { allowed: false, balanceMilliCredits: 0 };
+      }
+    },
+
+    async recordHostingUsage(usage) {
+      const observedAt = Date.now();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let res: Response;
+      try {
+        res = await fetchFn(`${baseOrigin}/api/hosted-apps/meter/charge`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json',
+            'x-aiapp-billing-service-token': options.serviceToken,
+          },
+          body: JSON.stringify({
+            appId: usage.appId,
+            batchKey: usage.eventId,
+            events: [
+              {
+                eventId: `${usage.eventId}-req`,
+                kind: 'requests',
+                quantity: usage.requests,
+                observedAt,
+              },
+              {
+                eventId: `${usage.eventId}-cpu`,
+                kind: 'compute_milliseconds',
+                quantity: usage.computeMs,
+                observedAt,
+              },
+              {
+                eventId: `${usage.eventId}-egr`,
+                kind: 'egress_bytes',
+                quantity: usage.egressBytes,
+                observedAt,
+              },
+            ],
+          }),
+          signal: controller.signal,
+        });
+      } catch {
+        return { ok: false, status: 402, error: 'sponsor_pool_exhausted' };
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        return { ok: false, status: 402, error: 'sponsor_pool_exhausted' };
+      }
+      await res.body?.cancel().catch(() => {});
+      return { ok: true };
+    },
+  };
+}
+
 export interface HostedDispatchRequestInput {
   readonly method: string;
   readonly url: string;

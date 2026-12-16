@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import {
+  createStoreHostedSponsorGate,
   handleHostedDispatchRequest,
   type HostedLoaderBinding,
   type HostedSponsorGate,
@@ -143,4 +144,74 @@ test('handleHostedDispatchRequest short-circuits to 402 before loading isolate w
   assert.equal(recorded[0]?.requests, 1);
   assert.ok((recorded[0]?.computeMs ?? 0) >= 1);
   assert.ok((recorded[0]?.egressBytes ?? 0) > 0);
+});
+
+test('createStoreHostedSponsorGate wires hosting-gate pre-check (402) and meter/charge event batching', async () => {
+  const seenCalls: Array<{ url: string; token: string | null; body?: Record<string, unknown> }> = [];
+  let allowGate = false;
+  let chargeStatus = 201;
+
+  const gate = createStoreHostedSponsorGate({
+    origin: 'https://store.example',
+    serviceToken: 'svc-secret-123',
+    fetchImpl: async (input: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      const token = headers.get('x-aiapp-billing-service-token');
+      if (input.includes('/api/hosted-apps/hosting-gate/')) {
+        seenCalls.push({ url: input, token });
+        return new Response(
+          JSON.stringify({ appId: PLUGIN_ID, allowed: allowGate, balanceMilliCredits: allowGate ? 250 : 0 }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (input.endsWith('/api/hosted-apps/meter/charge')) {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        seenCalls.push({ url: input, token, body: parsed });
+        return new Response(JSON.stringify({ ok: chargeStatus === 201 }), {
+          status: chargeStatus,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    },
+  });
+
+  const preBlocked = await gate.checkSponsorPool(PLUGIN_ID);
+  assert.deepEqual(preBlocked, { allowed: false, balanceMilliCredits: 0 });
+  assert.equal(seenCalls[0]?.token, 'svc-secret-123');
+
+  allowGate = true;
+  const preAllowed = await gate.checkSponsorPool(PLUGIN_ID);
+  assert.deepEqual(preAllowed, { allowed: true, balanceMilliCredits: 250 });
+
+  const charged = await gate.recordHostingUsage({
+    appId: PLUGIN_ID,
+    eventId: 'evt-batch-1',
+    requests: 1,
+    computeMs: 12,
+    egressBytes: 64,
+  });
+  assert.deepEqual(charged, { ok: true });
+  const chargePayload = seenCalls[2]?.body;
+  assert.equal(chargePayload?.['appId'], PLUGIN_ID);
+  assert.equal(chargePayload?.['batchKey'], 'evt-batch-1');
+  const events = chargePayload?.['events'] as Array<{ kind: string; quantity: number }>;
+  assert.deepEqual(
+    events.map((e) => ({ kind: e.kind, quantity: e.quantity })),
+    [
+      { kind: 'requests', quantity: 1 },
+      { kind: 'compute_milliseconds', quantity: 12 },
+      { kind: 'egress_bytes', quantity: 64 },
+    ],
+  );
+
+  chargeStatus = 402;
+  const exhausted = await gate.recordHostingUsage({
+    appId: PLUGIN_ID,
+    eventId: 'evt-batch-2',
+    requests: 1,
+    computeMs: 5,
+    egressBytes: 32,
+  });
+  assert.deepEqual(exhausted, { ok: false, status: 402, error: 'sponsor_pool_exhausted' });
 });
