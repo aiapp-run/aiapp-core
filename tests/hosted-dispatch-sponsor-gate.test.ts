@@ -239,3 +239,38 @@ test('createStoreHostedSponsorGate wires hosting-gate pre-check (402) and meter/
   });
   assert.deepEqual(exhausted, { ok: false, status: 402, error: 'sponsor_pool_exhausted' });
 });
+
+test('createHostedWorkerHandler fails closed with 503 when AIAPP_COMMERCIAL_MODE=1 and sponsor gate config is absent', async () => {
+  const { createHostedWorkerHandler } = await import('../dist/runtime/hosted-worker.js');
+  const handler = createHostedWorkerHandler();
+  const db = {
+    prepare() {
+      return {
+        bind() { return this; },
+        async first() { return null; },
+        async all() { return { results: [] }; },
+        async run() { return { success: true, meta: { changes: 0 } }; },
+      };
+    },
+    async batch() { return []; },
+  };
+  const r2 = {
+    async get() { return null; },
+    async put() {},
+    async delete() {},
+    async list() { return { objects: [], truncated: false }; },
+  };
+  const res = await handler(
+    new Request('https://sponsored.example/host', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: VALID_BODY,
+    }),
+    {
+      CATALOG_DB: db,
+      ARTIFACTS_BUCKET: r2,
+      AIAPP_COMMERCIAL_MODE: '1',
+    },
+  );
+  assert.equal(res.status, 503);
+});

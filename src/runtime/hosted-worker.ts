@@ -25,6 +25,7 @@ export interface HostedWorkerEnv {
   readonly HOSTED_METER_ORIGIN?: string;
   readonly STORE_ORIGIN?: string;
   readonly AIAPP_BILLING_SERVICE_TOKEN?: string;
+  readonly AIAPP_COMMERCIAL_MODE?: string;
   readonly STORE_SERVICE?: { fetch(request: Request): Promise<Response> };
   readonly [binding: `STATEFUL_WORKER_${string}`]: unknown;
 }
@@ -73,6 +74,7 @@ export type HostedWorkerBindings = {
   readonly framePolicyJson: string | undefined;
   readonly hostedMeterOrigin: string | undefined;
   readonly billingServiceToken: string | undefined;
+  readonly commercialMode: boolean;
   readonly storeService: { fetch(request: Request): Promise<Response> } | undefined;
 };
 
@@ -164,6 +166,7 @@ function parseBindings(value: unknown): HostedWorkerBindings | null {
 
   const storeServiceRaw = value['STORE_SERVICE'];
   const storeService = isFetcherLike(storeServiceRaw) ? storeServiceRaw : undefined;
+  const commercialMode = value['AIAPP_COMMERCIAL_MODE'] === '1';
 
   return {
     catalog,
@@ -174,6 +177,7 @@ function parseBindings(value: unknown): HostedWorkerBindings | null {
     framePolicyJson: framePolicyJsonInput,
     hostedMeterOrigin,
     billingServiceToken,
+    commercialMode,
     storeService,
   };
 }
@@ -463,6 +467,9 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
                     : {}),
               })
             : undefined);
+        if (bindings.commercialMode && effectiveSponsorGate === undefined) {
+          return errorSecurityResponse(503, 'aiapp-core: hosted sponsor gate unconfigured\n');
+        }
         const outcome = await handleHostedDispatchRequest({
           method: request.method,
           url,
