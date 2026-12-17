@@ -24,4 +24,7 @@ export default {
   fetch(request: Request, env: HostedWorkerEnv, ctx?: unknown): Promise<Response> {
     return hostedWorker.fetch(request, env, ctx);
   },
+  scheduled(event: unknown, env: HostedWorkerEnv): Promise<void> {
+    return hostedWorker.scheduled(event, env);
+  },
 };

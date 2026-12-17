@@ -250,6 +250,152 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
   };
 }
 
+export interface PendingHostedSettlementRecord {
+  readonly appId: string;
+  readonly eventId: string;
+  readonly reservationId?: string;
+  readonly requests: number;
+  readonly computeMs: number;
+  readonly egressBytes: number;
+  readonly attempts?: number;
+  readonly lastError?: string | null;
+}
+
+export interface PendingHostedSettlementStore {
+  save(record: PendingHostedSettlementRecord, lastError?: string): Promise<void>;
+  listDue(limit: number): Promise<readonly PendingHostedSettlementRecord[]>;
+  markResolved(eventId: string): Promise<void>;
+  recordAttemptFailure(eventId: string, lastError: string): Promise<void>;
+}
+
+interface PendingSettlementD1Prepared {
+  bind(...values: unknown[]): PendingSettlementD1Prepared;
+  all(): Promise<{ readonly results?: readonly Record<string, unknown>[] }>;
+  run(): Promise<unknown>;
+}
+
+interface PendingSettlementD1Like {
+  prepare(query: string): PendingSettlementD1Prepared;
+}
+
+export function createD1PendingHostedSettlementStore(db: PendingSettlementD1Like): PendingHostedSettlementStore {
+  return {
+    async save(record, lastError) {
+      const now = Date.now();
+      await db
+        .prepare(
+          `INSERT INTO pending_hosted_settlements
+            (event_id, app_id, reservation_id, requests, compute_ms, egress_bytes, attempts, last_error, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+           ON CONFLICT(event_id) DO UPDATE SET
+            last_error = excluded.last_error,
+            updated_at = excluded.updated_at`,
+        )
+        .bind(
+          record.eventId,
+          record.appId,
+          record.reservationId ?? null,
+          record.requests,
+          record.computeMs,
+          record.egressBytes,
+          lastError ?? null,
+          now,
+          now,
+        )
+        .run();
+    },
+    async listDue(limit) {
+      const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+      const res = await db
+        .prepare(
+          `SELECT event_id, app_id, reservation_id, requests, compute_ms, egress_bytes, attempts, last_error
+             FROM pending_hosted_settlements
+            ORDER BY updated_at ASC
+            LIMIT ?`,
+        )
+        .bind(safeLimit)
+        .all();
+      const rows: PendingHostedSettlementRecord[] = [];
+      for (const row of res.results ?? []) {
+        const eventId = row['event_id'];
+        const appId = row['app_id'];
+        const reservationId = row['reservation_id'];
+        const requests = row['requests'];
+        const computeMs = row['compute_ms'];
+        const egressBytes = row['egress_bytes'];
+        const attempts = row['attempts'];
+        const lastError = row['last_error'];
+        if (
+          typeof eventId !== 'string' ||
+          typeof appId !== 'string' ||
+          typeof requests !== 'number' ||
+          typeof computeMs !== 'number' ||
+          typeof egressBytes !== 'number'
+        ) {
+          continue;
+        }
+        rows.push({
+          appId,
+          eventId,
+          ...(typeof reservationId === 'string' ? { reservationId } : {}),
+          requests,
+          computeMs,
+          egressBytes,
+          attempts: typeof attempts === 'number' ? attempts : 0,
+          lastError: typeof lastError === 'string' ? lastError : null,
+        });
+      }
+      return rows;
+    },
+    async markResolved(eventId) {
+      await db.prepare('DELETE FROM pending_hosted_settlements WHERE event_id = ?').bind(eventId).run();
+    },
+    async recordAttemptFailure(eventId, lastError) {
+      await db
+        .prepare(
+          'UPDATE pending_hosted_settlements SET attempts = attempts + 1, last_error = ?, updated_at = ? WHERE event_id = ?',
+        )
+        .bind(lastError, Date.now(), eventId)
+        .run();
+    },
+  };
+}
+
+export async function reconcilePendingHostedSettlements(
+  store: PendingHostedSettlementStore,
+  sponsorGate: HostedSponsorGate,
+  limit = 25,
+): Promise<{ readonly processed: number; readonly resolved: number; readonly retained: number }> {
+  const due = await store.listDue(limit);
+  let resolved = 0;
+  let retained = 0;
+  for (const record of due) {
+    let outcome: Awaited<ReturnType<typeof sponsorGate.recordHostingUsage>>;
+    try {
+      outcome = await sponsorGate.recordHostingUsage({
+        appId: record.appId,
+        eventId: record.eventId,
+        ...(record.reservationId !== undefined ? { reservationId: record.reservationId } : {}),
+        requests: record.requests,
+        computeMs: record.computeMs,
+        egressBytes: record.egressBytes,
+      });
+    } catch (err) {
+      await store.recordAttemptFailure(record.eventId, err instanceof Error ? err.message : String(err));
+      retained += 1;
+      continue;
+    }
+    if (outcome.ok || outcome.status !== 503) {
+      await store.markResolved(record.eventId);
+      resolved += 1;
+    } else {
+      await store.recordAttemptFailure(record.eventId, outcome.error);
+      retained += 1;
+    }
+  }
+  return { processed: due.length, resolved, retained };
+}
+
 export interface HostedDispatchRequestInput {
   readonly method: string;
   readonly url: string;
@@ -260,6 +406,7 @@ export interface HostedDispatchRequestInput {
   /** `env.LOADER` binding; null = dispatch face not provisioned (404). */
   readonly loader: HostedLoaderBinding | null;
   readonly sponsorGate?: HostedSponsorGate;
+  readonly pendingSettlementStore?: PendingHostedSettlementStore;
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
 }
@@ -575,7 +722,9 @@ export async function handleHostedDispatchRequest(
         return refusalResponse('sponsor_meter_conflict', usageResult.error, 409);
       }
       if (usageResult === undefined || usageResult.status === 503) {
-        return refusalResponse('sponsor_meter_unavailable', usageResult?.error ?? 'hosted metering unavailable', 503);
+        const errorDetail = usageResult?.error ?? 'hosted metering unavailable';
+        await input.pendingSettlementStore?.save(meterPayload, errorDetail).catch(() => {});
+        return refusalResponse('sponsor_meter_unavailable', errorDetail, 503);
       }
       return refusalResponse('sponsor_pool_exhausted', 'app sponsor pool exhausted during execution', 402);
     }

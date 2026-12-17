@@ -3,9 +3,11 @@ import { D1AppScopedKvStore } from './app-capability-bridge.js';
 import { D1HostedCatalogFace, type D1DatabaseLike } from './d1-catalog.js';
 import { parseFrameEmbeddingPolicy, type FrameEmbeddingPolicy } from './frame-policy.js';
 import {
+  createD1PendingHostedSettlementStore,
   createStoreHostedSponsorGate,
   handleHostedDispatchRequest,
   handleHostedServiceDispatchRequest,
+  reconcilePendingHostedSettlements,
   type HostedLoaderBinding,
   type HostedSponsorGate,
   type HostedStatefulWorkerBinding,
@@ -499,7 +501,12 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
           catalog: new D1HostedCatalogFace(bindings.catalog),
           artifacts: createR2ArtifactFace(bindings.artifacts),
           loader: bindings.loader,
-          ...(effectiveSponsorGate !== undefined ? { sponsorGate: effectiveSponsorGate } : {}),
+          ...(effectiveSponsorGate !== undefined
+            ? {
+                sponsorGate: effectiveSponsorGate,
+                pendingSettlementStore: createD1PendingHostedSettlementStore(bindings.catalog),
+              }
+            : {}),
         });
         return toResponse(outcome);
       }
@@ -524,6 +531,22 @@ const hostedWorkerHandler = createHostedWorkerHandler();
 const hostedWorker = {
   fetch(request: Request, env: HostedWorkerEnv, ctx?: unknown): Promise<Response> {
     return hostedWorkerHandler(request, env, ctx);
+  },
+  async scheduled(_event: unknown, env: HostedWorkerEnv): Promise<void> {
+    const bindings = parseBindings(env);
+    if (bindings === null) return;
+    if (bindings.hostedMeterOrigin === undefined || bindings.billingServiceToken === undefined) return;
+    const sponsorGate = createStoreHostedSponsorGate({
+      origin: bindings.hostedMeterOrigin,
+      serviceToken: bindings.billingServiceToken,
+      ...(bindings.storeService !== undefined
+        ? { fetchImpl: (targetUrl, init) => bindings.storeService!.fetch(new Request(targetUrl, init)) }
+        : {}),
+    });
+    await reconcilePendingHostedSettlements(
+      createD1PendingHostedSettlementStore(bindings.catalog),
+      sponsorGate,
+    );
   },
 };
 

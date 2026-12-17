@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import {
+  createD1PendingHostedSettlementStore,
   createStoreHostedSponsorGate,
   handleHostedDispatchRequest,
+  reconcilePendingHostedSettlements,
   type HostedLoaderBinding,
   type HostedSponsorGate,
 } from '../dist/runtime/hosted-dispatch.js';
@@ -567,4 +571,86 @@ test('P1-03: handleHostedDispatchRequest retries transient 503 recordHostingUsag
   assert.equal(resB.status, 503);
   assert.equal(attemptsB, 2);
   assert.equal(releaseCountB, 0);
+
+  // Case C: durable pending settlement reconciliation replays exact reservationId/eventId once without re-executing app
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(readFileSync('db/d1/migrations/0003_pending_hosted_settlements.sql', 'utf8'));
+  const d1 = {
+    prepare(query: string) {
+      let bound: unknown[] = [];
+      return {
+        bind(...values: unknown[]) {
+          bound = values;
+          return this;
+        },
+        async all() {
+          const stmt = sqlite.prepare(query);
+          return { results: stmt.all(...(bound as never[])) as Record<string, unknown>[] };
+        },
+        async run() {
+          const stmt = sqlite.prepare(query);
+          return stmt.run(...(bound as never[]));
+        },
+      };
+    },
+  };
+  const pendingStore = createD1PendingHostedSettlementStore(d1);
+  let execCountC = 0;
+  const countingLoaderC: HostedLoaderBinding = {
+    async get(key, factory) {
+      execCountC += 1;
+      return loader.get(key, factory);
+    },
+  };
+  const recordedCallsC: Array<{ eventId: string; reservationId?: string; requests: number }> = [];
+  let releaseCountC = 0;
+  let settleShouldFail = true;
+  const gateC: HostedSponsorGate = {
+    async checkSponsorPool() {
+      return { allowed: true, balanceMilliCredits: 100 };
+    },
+    async reserveHostingBudget() {
+      return { ok: true };
+    },
+    async releaseHostingBudget() {
+      releaseCountC += 1;
+    },
+    async recordHostingUsage(input) {
+      recordedCallsC.push({ eventId: input.eventId, reservationId: input.reservationId, requests: input.requests });
+      if (settleShouldFail) {
+        return { ok: false, status: 503, error: 'sustained outage' };
+      }
+      return { ok: true };
+    },
+  };
+  const resC = await handleHostedDispatchRequest({
+    method: 'POST',
+    url: 'https://sponsored.example/_host/dispatch',
+    bodyText: VALID_BODY,
+    catalog,
+    artifacts,
+    loader: countingLoaderC,
+    sponsorGate: gateC,
+    pendingSettlementStore: pendingStore,
+  });
+  assert.equal(resC.status, 503);
+  assert.equal(execCountC, 1);
+  assert.equal(releaseCountC, 0);
+  assert.equal(recordedCallsC.length, 2);
+  const dueBefore = await pendingStore.listDue(10);
+  assert.equal(dueBefore.length, 1);
+  assert.equal(dueBefore[0]?.eventId, recordedCallsC[0]?.eventId);
+  assert.equal(dueBefore[0]?.reservationId, recordedCallsC[0]?.reservationId);
+
+  settleShouldFail = false;
+  const rec1 = await reconcilePendingHostedSettlements(pendingStore, gateC);
+  assert.deepEqual(rec1, { processed: 1, resolved: 1, retained: 0 });
+  assert.equal(execCountC, 1);
+  assert.equal(recordedCallsC.length, 3);
+  assert.equal(recordedCallsC[2]?.eventId, recordedCallsC[0]?.eventId);
+  assert.equal(recordedCallsC[2]?.reservationId, recordedCallsC[0]?.reservationId);
+  assert.equal((await pendingStore.listDue(10)).length, 0);
+
+  const rec2 = await reconcilePendingHostedSettlements(pendingStore, gateC);
+  assert.deepEqual(rec2, { processed: 0, resolved: 0, retained: 0 });
 });
