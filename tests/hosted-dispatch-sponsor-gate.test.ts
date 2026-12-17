@@ -326,3 +326,81 @@ test('createStoreHostedSponsorGate and handleHostedDispatchRequest surface 503 o
     assert.equal(res.status, 503, `expected 503 for ${scenario}, got ${res.status}`);
   }
 });
+
+test('P0-03: pre-execution reserve blocks 2 mC pools with 0 plugin executions and releases on plugin error', async () => {
+  let pluginExecutions = 0;
+  let shouldThrow = false;
+  const loader: HostedLoaderBinding = {
+    async get(_key, factory) {
+      await factory({});
+      return {
+        getEntrypoint() {
+          return {
+            async fetch() {
+              pluginExecutions += 1;
+              if (shouldThrow) throw new Error('plugin crashed');
+              return new Response(JSON.stringify({ ok: true }), { status: 200 });
+            },
+          };
+        },
+      };
+    },
+  };
+
+  let poolBalance = 2;
+  let releases = 0;
+  const gate = createStoreHostedSponsorGate({
+    origin: 'https://store.example',
+    serviceToken: 'svc-token',
+    fetchImpl: async (url, init) => {
+      if (url.endsWith('/reserve')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { maxMilliCredits?: number };
+        const max = body.maxMilliCredits ?? 3;
+        if (poolBalance < max) {
+          return new Response(JSON.stringify({ error: 'sponsor_pool_exhausted', balanceMilliCredits: poolBalance }), { status: 402 });
+        }
+        poolBalance -= max;
+        return new Response(JSON.stringify({ ok: true, balanceMilliCredits: poolBalance }), { status: 200 });
+      }
+      if (url.endsWith('/release')) {
+        releases += 1;
+        poolBalance += 3;
+        return new Response(JSON.stringify({ ok: true, released: true }), { status: 200 });
+      }
+      if (url.endsWith('/meter/charge')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 201 });
+      }
+      return new Response('not found', { status: 404 });
+    },
+  });
+
+  // 2 mC < 3 mC min reserve -> 402 BEFORE plugin loads/runs
+  const res402 = await handleHostedDispatchRequest({
+    method: 'POST',
+    url: 'https://sponsored.example/_host/dispatch',
+    bodyText: VALID_BODY,
+    catalog,
+    artifacts,
+    loader,
+    sponsorGate: gate,
+  });
+  assert.equal(res402.status, 402);
+  assert.equal(pluginExecutions, 0);
+  assert.equal(poolBalance, 2);
+
+  // Fund 10 mC, plugin throws -> reservation is released back to 10 mC
+  poolBalance = 10;
+  shouldThrow = true;
+  const resErr = await handleHostedDispatchRequest({
+    method: 'POST',
+    url: 'https://sponsored.example/_host/dispatch',
+    bodyText: VALID_BODY,
+    catalog,
+    artifacts,
+    loader,
+    sponsorGate: gate,
+  });
+  assert.equal(resErr.status, 503);
+  assert.equal(releases, 1);
+  assert.equal(poolBalance, 10);
+});

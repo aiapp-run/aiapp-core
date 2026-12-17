@@ -40,13 +40,25 @@ export interface HostedLoaderBinding {
   ): Promise<HostedLoadedWorker>;
 }
 
+export const HOSTED_MIN_RESERVE_MILLI_CREDITS = 3;
+
 export interface HostedSponsorGate {
   checkSponsorPool(
     appId: string,
   ): Promise<{ readonly allowed: boolean; readonly balanceMilliCredits: number; readonly unavailable?: boolean }>;
+  reserveHostingBudget?(input: {
+    readonly appId: string;
+    readonly operationId: string;
+    readonly maxMilliCredits: number;
+  }): Promise<{ readonly ok: true } | { readonly ok: false; readonly status: 402 | 503; readonly error: string }>;
+  releaseHostingBudget?(input: {
+    readonly appId: string;
+    readonly operationId: string;
+  }): Promise<void>;
   recordHostingUsage(usage: {
     readonly appId: string;
     readonly eventId: string;
+    readonly reservationId?: string;
     readonly requests: number;
     readonly computeMs: number;
     readonly egressBytes: number;
@@ -101,6 +113,73 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
       }
     },
 
+    async reserveHostingBudget(input) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetchFn(
+          `${baseOrigin}/api/hosted-apps/hosting-gate/${encodeURIComponent(input.appId)}/reserve`,
+          {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/json',
+              'x-aiapp-billing-service-token': options.serviceToken,
+            },
+            body: JSON.stringify({
+              operationId: input.operationId,
+              maxMilliCredits: input.maxMilliCredits,
+            }),
+            signal: controller.signal,
+          },
+        );
+        if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
+          if (res.status === 402) {
+            return { ok: false, status: 402, error: 'sponsor_pool_exhausted' };
+          }
+          return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
+        }
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(
+          await readResponseBodyBounded(res, 65_536),
+        );
+        const parsed = parseSafeJson(text);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed) || Reflect.get(parsed, 'ok') !== true) {
+          return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
+        }
+        return { ok: true };
+      } catch {
+        return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
+    async releaseHostingBudget(input) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetchFn(
+          `${baseOrigin}/api/hosted-apps/hosting-gate/${encodeURIComponent(input.appId)}/release`,
+          {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/json',
+              'x-aiapp-billing-service-token': options.serviceToken,
+            },
+            body: JSON.stringify({ operationId: input.operationId }),
+            signal: controller.signal,
+          },
+        );
+        await res.body?.cancel().catch(() => {});
+      } catch {
+        // Best-effort release.
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
     async recordHostingUsage(usage) {
       const events: Array<{ eventId: string; kind: string; quantity: number }> = [
         {
@@ -136,6 +215,7 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           body: JSON.stringify({
             appId: usage.appId,
             batchKey: usage.eventId,
+            ...(usage.reservationId !== undefined ? { reservationId: usage.reservationId } : {}),
             events,
           }),
           signal: controller.signal,
@@ -147,7 +227,13 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           }
           return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
         }
-        await res.body?.cancel().catch(() => {});
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(
+          await readResponseBodyBounded(res, 65_536),
+        );
+        const parsed = parseSafeJson(text);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed) || Reflect.get(parsed, 'ok') !== true) {
+          return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
+        }
         return { ok: true };
       } catch {
         return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
@@ -371,13 +457,37 @@ export async function handleHostedDispatchRequest(
     return constantTextResponse(400, 'aiapp-core: dispatch request rejected\n');
   }
 
+  let reservationId: string | undefined;
+  const releaseReserved = async (): Promise<void> => {
+    if (reservationId === undefined || input.sponsorGate?.releaseHostingBudget === undefined) return;
+    const opId = reservationId;
+    reservationId = undefined;
+    await input.sponsorGate.releaseHostingBudget({ appId: resolution.appId, operationId: opId }).catch(() => {});
+  };
+
   if (input.sponsorGate !== undefined) {
-    const gate = await input.sponsorGate.checkSponsorPool(resolution.appId);
-    if (gate.unavailable === true) {
-      return refusalResponse('sponsor_meter_unavailable', 'app sponsor meter unavailable', 503);
-    }
-    if (!gate.allowed) {
-      return refusalResponse('sponsor_pool_exhausted', 'app sponsor pool is exhausted (freeAllowance=0)', 402);
+    if (typeof input.sponsorGate.reserveHostingBudget === 'function') {
+      const opId = crypto.randomUUID();
+      const reserved = await input.sponsorGate.reserveHostingBudget({
+        appId: resolution.appId,
+        operationId: opId,
+        maxMilliCredits: HOSTED_MIN_RESERVE_MILLI_CREDITS,
+      });
+      if (!reserved.ok) {
+        if (reserved.status === 503) {
+          return refusalResponse('sponsor_meter_unavailable', reserved.error, 503);
+        }
+        return refusalResponse('sponsor_pool_exhausted', 'app sponsor pool is exhausted (freeAllowance=0)', 402);
+      }
+      reservationId = opId;
+    } else {
+      const gate = await input.sponsorGate.checkSponsorPool(resolution.appId);
+      if (gate.unavailable === true) {
+        return refusalResponse('sponsor_meter_unavailable', 'app sponsor meter unavailable', 503);
+      }
+      if (!gate.allowed) {
+        return refusalResponse('sponsor_pool_exhausted', 'app sponsor pool is exhausted (freeAllowance=0)', 402);
+      }
     }
   }
 
@@ -413,12 +523,14 @@ export async function handleHostedDispatchRequest(
   try {
     outcome = await dispatcher.dispatch(document);
   } catch (err) {
+    await releaseReserved();
     if (err instanceof ContractError) {
       return constantTextResponse(400, 'aiapp-core: dispatch request rejected\n');
     }
     return constantTextResponse(503, 'aiapp-core: dispatch unavailable\n');
   }
   if (outcome.outcome === 'refuse') {
+    await releaseReserved();
     return refusalResponse(outcome.code, outcome.detail, outcome.httpStatus);
   }
   const res = dispatchedResponse(outcome.status, outcome.body, resolution.releaseId);
@@ -428,10 +540,12 @@ export async function handleHostedDispatchRequest(
     const usageResult = await input.sponsorGate.recordHostingUsage({
       appId: resolution.appId,
       eventId: crypto.randomUUID(),
+      ...(reservationId !== undefined ? { reservationId } : {}),
       requests: 1,
       computeMs,
       egressBytes,
     });
+    reservationId = undefined;
     if (!usageResult.ok) {
       if (usageResult.status === 503) {
         return refusalResponse('sponsor_meter_unavailable', usageResult.error, 503);
