@@ -583,6 +583,10 @@ test('P1-03: handleHostedDispatchRequest retries transient 503 recordHostingUsag
           bound = values;
           return this;
         },
+        async first() {
+          const stmt = sqlite.prepare(query);
+          return (stmt.get(...(bound as never[])) as Record<string, unknown> | undefined) ?? null;
+        },
         async all() {
           const stmt = sqlite.prepare(query);
           return { results: stmt.all(...(bound as never[])) as Record<string, unknown>[] };
@@ -592,6 +596,13 @@ test('P1-03: handleHostedDispatchRequest retries transient 503 recordHostingUsag
           return stmt.run(...(bound as never[]));
         },
       };
+    },
+    async batch() {
+      return [];
+    },
+    async exec(sql: string) {
+      sqlite.exec(sql);
+      return { count: 0, duration: 0 };
     },
   };
   const pendingStore = createD1PendingHostedSettlementStore(d1);
@@ -653,4 +664,76 @@ test('P1-03: handleHostedDispatchRequest retries transient 503 recordHostingUsag
 
   const rec2 = await reconcilePendingHostedSettlements(pendingStore, gateC);
   assert.deepEqual(rec2, { processed: 0, resolved: 0, retained: 0 });
+
+  // Case D: 409/402 terminal rejection is NOT deleted (marked terminal_failure and excluded from retries)
+  await pendingStore.save(
+    {
+      appId: 'app-retry-1',
+      eventId: 'evt-conflict-409',
+      reservationId: 'res-conflict-409',
+      requests: 1,
+      computeMs: 5,
+      egressBytes: 10,
+    },
+    'initial 503',
+  );
+  const gateConflict: HostedSponsorGate = {
+    async checkSponsorPool() {
+      return { allowed: true, balanceMilliCredits: 100 };
+    },
+    async recordHostingUsage() {
+      return { ok: false, status: 409, error: 'reservation_already_settled' };
+    },
+  };
+  const recConflict = await reconcilePendingHostedSettlements(pendingStore, gateConflict);
+  assert.deepEqual(recConflict, { processed: 1, resolved: 0, retained: 1 });
+  const rowAfter409 = sqlite
+    .prepare('SELECT status, attempts, last_error FROM pending_hosted_settlements WHERE event_id = ?')
+    .get('evt-conflict-409') as { status: string; attempts: number; last_error: string } | undefined;
+  assert.equal(rowAfter409?.status, 'terminal_failure');
+  assert.equal(rowAfter409?.attempts, 1);
+  assert.equal(rowAfter409?.last_error, '409:reservation_already_settled');
+  assert.deepEqual(await reconcilePendingHostedSettlements(pendingStore, gateConflict), {
+    processed: 0,
+    resolved: 0,
+    retained: 0,
+  });
+
+  // Case E: hostedWorker.scheduled reconciles pending row via STORE_SERVICE
+  const { default: hostedWorker } = await import('../dist/runtime/hosted-worker.js');
+  await pendingStore.save(
+    {
+      appId: 'app-retry-1',
+      eventId: 'evt-sched-1',
+      reservationId: 'res-sched-1',
+      requests: 1,
+      computeMs: 7,
+      egressBytes: 12,
+    },
+    '503 outage',
+  );
+  const schedCalls: string[] = [];
+  await hostedWorker.scheduled(
+    {},
+    {
+      CATALOG_DB: d1 as never,
+      ARTIFACTS_BUCKET: {
+        async get() { return null; },
+        async put() {},
+        async head() { return null; },
+        async delete() {},
+        async list() { return { objects: [], truncated: false }; },
+      } as never,
+      HOSTED_METER_ORIGIN: 'https://store.example',
+      AIAPP_BILLING_SERVICE_TOKEN: 'svc-token',
+      STORE_SERVICE: {
+        async fetch(req: Request) {
+          schedCalls.push(req.url);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        },
+      },
+    },
+  );
+  assert.equal(schedCalls.length, 1);
+  assert.equal((await pendingStore.listDue(10)).length, 0);
 });

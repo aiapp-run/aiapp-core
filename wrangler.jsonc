@@ -57,6 +57,9 @@
       ],
       "vars": {
         "HOSTED_ORIGIN_SCHEME": "https"
+      },
+      "triggers": {
+        "crons": ["*/2 * * * *"]
       }
     },
     "production": {
@@ -95,6 +98,9 @@
         "HOSTED_ORIGIN_SCHEME": "https",
         "AIAPP_COMMERCIAL_MODE": "1",
         "STORE_ORIGIN": "https://store.aiapp.run"
+      },
+      "triggers": {
+        "crons": ["*/2 * * * *"]
       }
     }
   }

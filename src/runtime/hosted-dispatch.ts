@@ -266,6 +266,7 @@ export interface PendingHostedSettlementStore {
   listDue(limit: number): Promise<readonly PendingHostedSettlementRecord[]>;
   markResolved(eventId: string): Promise<void>;
   recordAttemptFailure(eventId: string, lastError: string): Promise<void>;
+  markTerminalFailure(eventId: string, lastError: string): Promise<void>;
 }
 
 interface PendingSettlementD1Prepared {
@@ -285,8 +286,8 @@ export function createD1PendingHostedSettlementStore(db: PendingSettlementD1Like
       await db
         .prepare(
           `INSERT INTO pending_hosted_settlements
-            (event_id, app_id, reservation_id, requests, compute_ms, egress_bytes, attempts, last_error, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+            (event_id, app_id, reservation_id, requests, compute_ms, egress_bytes, status, attempts, last_error, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)
            ON CONFLICT(event_id) DO UPDATE SET
             last_error = excluded.last_error,
             updated_at = excluded.updated_at`,
@@ -310,6 +311,7 @@ export function createD1PendingHostedSettlementStore(db: PendingSettlementD1Like
         .prepare(
           `SELECT event_id, app_id, reservation_id, requests, compute_ms, egress_bytes, attempts, last_error
              FROM pending_hosted_settlements
+            WHERE status = 'pending'
             ORDER BY updated_at ASC
             LIMIT ?`,
         )
@@ -358,6 +360,14 @@ export function createD1PendingHostedSettlementStore(db: PendingSettlementD1Like
         .bind(lastError, Date.now(), eventId)
         .run();
     },
+    async markTerminalFailure(eventId, lastError) {
+      await db
+        .prepare(
+          "UPDATE pending_hosted_settlements SET status = 'terminal_failure', attempts = attempts + 1, last_error = ?, updated_at = ? WHERE event_id = ?",
+        )
+        .bind(lastError, Date.now(), eventId)
+        .run();
+    },
   };
 }
 
@@ -385,11 +395,14 @@ export async function reconcilePendingHostedSettlements(
       retained += 1;
       continue;
     }
-    if (outcome.ok || outcome.status !== 503) {
+    if (outcome.ok) {
       await store.markResolved(record.eventId);
       resolved += 1;
-    } else {
+    } else if (outcome.status === 503) {
       await store.recordAttemptFailure(record.eventId, outcome.error);
+      retained += 1;
+    } else {
+      await store.markTerminalFailure(record.eventId, `${outcome.status}:${outcome.error}`);
       retained += 1;
     }
   }
@@ -723,7 +736,21 @@ export async function handleHostedDispatchRequest(
       }
       if (usageResult === undefined || usageResult.status === 503) {
         const errorDetail = usageResult?.error ?? 'hosted metering unavailable';
-        await input.pendingSettlementStore?.save(meterPayload, errorDetail).catch(() => {});
+        if (input.pendingSettlementStore !== undefined) {
+          try {
+            await input.pendingSettlementStore.save(meterPayload, errorDetail);
+          } catch (saveErr) {
+            console.error(
+              JSON.stringify({
+                component: 'aiapp-core-hosted',
+                kind: 'pending_settlement_save_failed',
+                appId: meterPayload.appId,
+                eventId: meterPayload.eventId,
+                error: saveErr instanceof Error ? saveErr.message : String(saveErr),
+              }),
+            );
+          }
+        }
         return refusalResponse('sponsor_meter_unavailable', errorDetail, 503);
       }
       return refusalResponse('sponsor_pool_exhausted', 'app sponsor pool exhausted during execution', 402);
