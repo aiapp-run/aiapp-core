@@ -403,4 +403,36 @@ test('P0-03: pre-execution reserve blocks 2 mC pools with 0 plugin executions an
   assert.equal(resErr.status, 503);
   assert.equal(releases, 1);
   assert.equal(poolBalance, 10);
+
+  // 409 conflict on reserve or meter/charge propagates as 409 instead of 503/402
+  shouldThrow = false;
+  for (const conflictTarget of ['reserve', 'charge'] as const) {
+    const gate409 = createStoreHostedSponsorGate({
+      origin: 'https://store.example',
+      serviceToken: 'svc-token',
+      fetchImpl: async (url) => {
+        if (url.endsWith('/reserve')) {
+          return new Response(JSON.stringify(conflictTarget === 'reserve' ? { error: 'conflict' } : { ok: true }), {
+            status: conflictTarget === 'reserve' ? 409 : 200,
+          });
+        }
+        if (url.endsWith('/meter/charge')) {
+          return new Response(JSON.stringify({ error: 'conflict' }), {
+            status: conflictTarget === 'charge' ? 409 : 201,
+          });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+    const res409 = await handleHostedDispatchRequest({
+      method: 'POST',
+      url: 'https://sponsored.example/_host/dispatch',
+      bodyText: VALID_BODY,
+      catalog,
+      artifacts,
+      loader,
+      sponsorGate: gate409,
+    });
+    assert.equal(res409.status, 409);
+  }
 });

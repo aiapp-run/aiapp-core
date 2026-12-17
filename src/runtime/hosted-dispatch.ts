@@ -50,7 +50,7 @@ export interface HostedSponsorGate {
     readonly appId: string;
     readonly operationId: string;
     readonly maxMilliCredits: number;
-  }): Promise<{ readonly ok: true } | { readonly ok: false; readonly status: 402 | 503; readonly error: string }>;
+  }): Promise<{ readonly ok: true } | { readonly ok: false; readonly status: 402 | 409 | 503; readonly error: string }>;
   releaseHostingBudget?(input: {
     readonly appId: string;
     readonly operationId: string;
@@ -62,7 +62,7 @@ export interface HostedSponsorGate {
     readonly requests: number;
     readonly computeMs: number;
     readonly egressBytes: number;
-  }): Promise<{ readonly ok: true } | { readonly ok: false; readonly status: 402 | 503; readonly error: string }>;
+  }): Promise<{ readonly ok: true } | { readonly ok: false; readonly status: 402 | 409 | 503; readonly error: string }>;
 }
 
 export interface StoreHostedSponsorGateOptions {
@@ -137,6 +137,9 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           await res.body?.cancel().catch(() => {});
           if (res.status === 402) {
             return { ok: false, status: 402, error: 'sponsor_pool_exhausted' };
+          }
+          if (res.status === 409) {
+            return { ok: false, status: 409, error: 'sponsor_meter_conflict' };
           }
           return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
         }
@@ -224,6 +227,9 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           await res.body?.cancel().catch(() => {});
           if (res.status === 402) {
             return { ok: false, status: 402, error: 'sponsor_pool_exhausted' };
+          }
+          if (res.status === 409) {
+            return { ok: false, status: 409, error: 'sponsor_meter_conflict' };
           }
           return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
         }
@@ -474,6 +480,9 @@ export async function handleHostedDispatchRequest(
         maxMilliCredits: HOSTED_MIN_RESERVE_MILLI_CREDITS,
       });
       if (!reserved.ok) {
+        if (reserved.status === 409) {
+          return refusalResponse('sponsor_meter_conflict', reserved.error, 409);
+        }
         if (reserved.status === 503) {
           return refusalResponse('sponsor_meter_unavailable', reserved.error, 503);
         }
@@ -547,6 +556,9 @@ export async function handleHostedDispatchRequest(
     });
     reservationId = undefined;
     if (!usageResult.ok) {
+      if (usageResult.status === 409) {
+        return refusalResponse('sponsor_meter_conflict', usageResult.error, 409);
+      }
       if (usageResult.status === 503) {
         return refusalResponse('sponsor_meter_unavailable', usageResult.error, 503);
       }
