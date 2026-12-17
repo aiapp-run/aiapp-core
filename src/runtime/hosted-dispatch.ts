@@ -21,6 +21,7 @@ import {
   type HostedResponse,
 } from './hosted-entry.js';
 import { BASELINE_SECURITY_HEADERS } from './security-headers.js';
+import { readResponseBodyBounded } from './loader/index.js';
 import { mintWebSessionToken } from './web-session-token.js';
 
 /** Worker config the loader seam hands to the `env.LOADER` binding. */
@@ -86,7 +87,9 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
         return { allowed: false, balanceMilliCredits: 0 };
       }
       try {
-        const text = await res.text();
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(
+          await readResponseBodyBounded(res, 65_536),
+        );
         const parsed = parseSafeJson(text);
         if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
           return { allowed: false, balanceMilliCredits: 0 };
