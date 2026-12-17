@@ -179,6 +179,10 @@ export function renderPresetVars(vars, options) {
         out[key] = `${resolvedAuthIssuer}${suffix}`;
         continue;
       }
+      if (key === 'DSH_SSO_VERIFY_URL' && rawVal.trim().length > 0) {
+        out[key] = `${resolvedAuthIssuer}/api/auth/get-session`;
+        continue;
+      }
       if (rawVal.includes(',')) {
         out[key] = rawVal
           .split(',')
@@ -542,7 +546,10 @@ export function planWorkerDeploy(options = {}) {
 
   const examplePath = path.join(workerDir, 'wrangler.jsonc.example');
   const localConfigPath = path.join(workerDir, 'wrangler.jsonc');
-  const templatePath = existsSync(examplePath) ? examplePath : localConfigPath;
+  const templatePath =
+    preset === 'official'
+      ? (existsSync(localConfigPath) ? localConfigPath : examplePath)
+      : (existsSync(examplePath) ? examplePath : localConfigPath);
   if (!existsSync(templatePath)) {
     throw new Error(`Missing wrangler.jsonc.example (and wrangler.jsonc) in ${workerDir}`);
   }
