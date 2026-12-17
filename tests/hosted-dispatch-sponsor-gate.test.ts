@@ -8,6 +8,7 @@ import {
   type HostedSponsorGate,
 } from '../dist/runtime/hosted-dispatch.js';
 import type { HostedArtifactFace, HostedCatalogFace } from '../dist/runtime/hosted-entry.js';
+import { createHostedWorkerHandler } from '../dist/runtime/hosted-worker.js';
 import { deriveIsolateConsentToken } from '../dist/contracts/isolate-dispatch.js';
 
 const MODULE_SOURCE = 'export default { async fetch() { return new Response(JSON.stringify({ ok: true }), { status: 200 }); } };';
@@ -435,4 +436,42 @@ test('P0-03: pre-execution reserve blocks 2 mC pools with 0 plugin executions an
     });
     assert.equal(res409.status, 409);
   }
+});
+
+test('A-7: createHostedWorkerHandler serves GET/HEAD /_aiapp/health without catalog match', async () => {
+  const handler = createHostedWorkerHandler();
+  const db = {
+    prepare() {
+      return {
+        bind() { return this; },
+        async first() { return null; },
+        async all() { return { results: [] }; },
+        async run() { return { success: true }; },
+      };
+    },
+    async batch() { return []; },
+    async exec() { return { count: 0, duration: 0 }; },
+  };
+  const r2 = {
+    async get() { return null; },
+    async put() {},
+    async head() { return null; },
+    async delete() {},
+    async list() { return { objects: [], truncated: false }; },
+  };
+  const res = await handler(
+    new Request('https://core.aiapp.run/_aiapp/health', { method: 'GET' }),
+    { CATALOG_DB: db, ARTIFACTS_BUCKET: r2 },
+  );
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { ok: boolean; service: string; commercialMode: boolean };
+  assert.equal(body.ok, true);
+  assert.equal(body.service, 'aiapp-core-hosted');
+  assert.equal(body.commercialMode, false);
+
+  const headRes = await handler(
+    new Request('https://core.aiapp.run/_aiapp/health', { method: 'HEAD' }),
+    { CATALOG_DB: db, ARTIFACTS_BUCKET: r2 },
+  );
+  assert.equal(headRes.status, 200);
 });

@@ -437,6 +437,28 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
         return toResponse(outcome);
       }
 
+      if (pathname === '/_aiapp/health') {
+        const method = request.method.toUpperCase();
+        if (method !== 'GET' && method !== 'HEAD') {
+          return errorSecurityResponse(405, 'aiapp-core: method not allowed\n');
+        }
+        const headers = new Headers({
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        });
+        return new Response(
+          method === 'HEAD'
+            ? null
+            : JSON.stringify({
+                ok: true,
+                service: 'aiapp-core-hosted',
+                commercialMode: bindings.commercialMode,
+              }),
+          { status: 200, headers },
+        );
+      }
+
       if (hostOrigin === null) return emptySecurityResponse(404);
 
       const url = hostedRequestUrl(request, hostOrigin);
