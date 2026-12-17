@@ -85,10 +85,16 @@
         {
           "binding": "STATEFUL_WORKER_GITCELL",
           "service": "gitcell-prod"
+        },
+        {
+          "binding": "STORE_SERVICE",
+          "service": "aiapp-store-worker"
         }
       ],
       "vars": {
-        "HOSTED_ORIGIN_SCHEME": "https"
+        "HOSTED_ORIGIN_SCHEME": "https",
+        "AIAPP_COMMERCIAL_MODE": "1",
+        "STORE_ORIGIN": "https://store.aiapp.run"
       }
     }
   }
