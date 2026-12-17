@@ -548,7 +548,7 @@ export async function handleHostedDispatchRequest(
     const egressBytes = Math.max(1, res.body?.byteLength ?? 0);
     const usageResult = await input.sponsorGate.recordHostingUsage({
       appId: resolution.appId,
-      eventId: crypto.randomUUID(),
+      eventId: reservationId !== undefined ? `meter-${reservationId}` : crypto.randomUUID(),
       ...(reservationId !== undefined ? { reservationId } : {}),
       requests: 1,
       computeMs,
