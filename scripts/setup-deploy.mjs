@@ -475,6 +475,31 @@ export function verifyViteRedirectedConfig(workerDir, expectedWorkerName, expect
       throw new Error(`Redirected config ${targetConfigPath} is missing R2 binding "${expectedR2}"`);
     }
   }
+  for (const expectedService of expectedBindings.services ?? []) {
+    const bindingName = typeof expectedService === 'string' ? expectedService : expectedService.binding;
+    const serviceName = typeof expectedService === 'string' ? undefined : expectedService.service;
+    const matched = Array.isArray(targetCfg.services)
+      ? targetCfg.services.find((svc) => svc?.binding === bindingName)
+      : undefined;
+    if (!matched) {
+      throw new Error(`Redirected config ${targetConfigPath} is missing service binding "${bindingName}"`);
+    }
+    if (serviceName !== undefined && matched.service !== serviceName) {
+      throw new Error(
+        `Redirected config ${targetConfigPath} service binding "${bindingName}" expected "${serviceName}", got "${String(matched.service)}"`,
+      );
+    }
+  }
+  if (isPlainRecord(expectedBindings.vars)) {
+    const targetVars = isPlainRecord(targetCfg.vars) ? targetCfg.vars : {};
+    for (const [key, expectedVal] of Object.entries(expectedBindings.vars)) {
+      if (targetVars[key] !== expectedVal) {
+        throw new Error(
+          `Redirected config ${targetConfigPath} var "${key}" expected "${expectedVal}", got "${String(targetVars[key])}"`,
+        );
+      }
+    }
+  }
   return {
     ok: true,
     redirectPath,
