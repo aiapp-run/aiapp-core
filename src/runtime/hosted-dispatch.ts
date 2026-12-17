@@ -125,9 +125,8 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
-      let res: Response;
       try {
-        res = await fetchFn(`${baseOrigin}/api/hosted-apps/meter/charge`, {
+        const res = await fetchFn(`${baseOrigin}/api/hosted-apps/meter/charge`, {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -141,20 +140,20 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           }),
           signal: controller.signal,
         });
+        if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
+          if (res.status === 402) {
+            return { ok: false, status: 402, error: 'sponsor_pool_exhausted' };
+          }
+          return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
+        }
+        await res.body?.cancel().catch(() => {});
+        return { ok: true };
       } catch {
         return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
       } finally {
         clearTimeout(timer);
       }
-      if (!res.ok) {
-        await res.body?.cancel().catch(() => {});
-        if (res.status === 402) {
-          return { ok: false, status: 402, error: 'sponsor_pool_exhausted' };
-        }
-        return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
-      }
-      await res.body?.cancel().catch(() => {});
-      return { ok: true };
     },
   };
 }
