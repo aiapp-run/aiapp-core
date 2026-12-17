@@ -731,26 +731,34 @@ export async function handleHostedDispatchRequest(
     }
     reservationId = undefined;
     if (usageResult === undefined || !usageResult.ok) {
+      const errorDetail = usageResult?.error ?? 'hosted metering unavailable';
+      const isTransient503 = usageResult === undefined || usageResult.status === 503;
+      const failureLabel =
+        usageResult !== undefined && usageResult.status !== 503
+          ? `${usageResult.status}:${errorDetail}`
+          : errorDetail;
+      if (input.pendingSettlementStore !== undefined) {
+        try {
+          await input.pendingSettlementStore.save(meterPayload, failureLabel);
+          if (!isTransient503) {
+            await input.pendingSettlementStore.markTerminalFailure(meterPayload.eventId, failureLabel);
+          }
+        } catch (saveErr) {
+          console.error(
+            JSON.stringify({
+              component: 'aiapp-core-hosted',
+              kind: 'pending_settlement_save_failed',
+              appId: meterPayload.appId,
+              eventId: meterPayload.eventId,
+              error: saveErr instanceof Error ? saveErr.message : String(saveErr),
+            }),
+          );
+        }
+      }
       if (usageResult?.status === 409) {
         return refusalResponse('sponsor_meter_conflict', usageResult.error, 409);
       }
-      if (usageResult === undefined || usageResult.status === 503) {
-        const errorDetail = usageResult?.error ?? 'hosted metering unavailable';
-        if (input.pendingSettlementStore !== undefined) {
-          try {
-            await input.pendingSettlementStore.save(meterPayload, errorDetail);
-          } catch (saveErr) {
-            console.error(
-              JSON.stringify({
-                component: 'aiapp-core-hosted',
-                kind: 'pending_settlement_save_failed',
-                appId: meterPayload.appId,
-                eventId: meterPayload.eventId,
-                error: saveErr instanceof Error ? saveErr.message : String(saveErr),
-              }),
-            );
-          }
-        }
+      if (isTransient503) {
         return refusalResponse('sponsor_meter_unavailable', errorDetail, 503);
       }
       return refusalResponse('sponsor_pool_exhausted', 'app sponsor pool exhausted during execution', 402);

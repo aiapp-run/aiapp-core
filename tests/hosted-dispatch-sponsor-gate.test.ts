@@ -736,4 +736,42 @@ test('P1-03: handleHostedDispatchRequest retries transient 503 recordHostingUsag
   );
   assert.equal(schedCalls.length, 1);
   assert.equal((await pendingStore.listDue(10)).length, 0);
+
+  // Case F: immediate 402/409 post-execution rejection persists terminal_failure record without releasing or retrying
+  for (const rejectStatus of [402, 409] as const) {
+    let releaseImm = 0;
+    const gateImm: HostedSponsorGate = {
+      async checkSponsorPool() {
+        return { allowed: true, balanceMilliCredits: 100 };
+      },
+      async reserveHostingBudget() {
+        return { ok: true };
+      },
+      async releaseHostingBudget() {
+        releaseImm += 1;
+      },
+      async recordHostingUsage(input) {
+        recordedCallsC.push({ eventId: input.eventId, reservationId: input.reservationId, requests: input.requests });
+        return { ok: false, status: rejectStatus, error: `imm_${rejectStatus}` };
+      },
+    };
+    const resImm = await handleHostedDispatchRequest({
+      method: 'POST',
+      url: 'https://sponsored.example/_host/dispatch',
+      bodyText: VALID_BODY,
+      catalog,
+      artifacts,
+      loader,
+      sponsorGate: gateImm,
+      pendingSettlementStore: pendingStore,
+    });
+    assert.equal(resImm.status, rejectStatus);
+    assert.equal(releaseImm, 0);
+    const lastEvtId = recordedCallsC.at(-1)?.eventId ?? '';
+    const rowImm = sqlite
+      .prepare('SELECT status, last_error FROM pending_hosted_settlements WHERE event_id = ?')
+      .get(lastEvtId) as { status: string; last_error: string } | undefined;
+    assert.equal(rowImm?.status, 'terminal_failure');
+    assert.equal(rowImm?.last_error, `${rejectStatus}:imm_${rejectStatus}`);
+  }
 });

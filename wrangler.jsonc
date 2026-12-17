@@ -53,10 +53,16 @@
         {
           "binding": "STATEFUL_WORKER_GITCELL",
           "service": "gitcell-staging"
+        },
+        {
+          "binding": "STORE_SERVICE",
+          "service": "aiapp-store-worker-staging"
         }
       ],
       "vars": {
-        "HOSTED_ORIGIN_SCHEME": "https"
+        "HOSTED_ORIGIN_SCHEME": "https",
+        "AIAPP_COMMERCIAL_MODE": "1",
+        "STORE_ORIGIN": "https://staging-store.aiapp.run"
       },
       "triggers": {
         "crons": ["*/2 * * * *"]
