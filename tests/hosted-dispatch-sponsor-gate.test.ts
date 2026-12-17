@@ -274,3 +274,55 @@ test('createHostedWorkerHandler fails closed with 503 when AIAPP_COMMERCIAL_MODE
   );
   assert.equal(res.status, 503);
 });
+
+test('createStoreHostedSponsorGate and handleHostedDispatchRequest surface 503 on outage/malformed/timeout instead of 402', async () => {
+  const loader: HostedLoaderBinding = {
+    async get(_key, factory) {
+      await factory({});
+      return {
+        getEntrypoint() {
+          return {
+            async fetch() {
+              return new Response(JSON.stringify({ ok: true }), { status: 200 });
+            },
+          };
+        },
+      };
+    },
+  };
+
+  for (const scenario of ['http_503', 'malformed_json', 'body_timeout'] as const) {
+    const gate = createStoreHostedSponsorGate({
+      origin: 'https://store.example',
+      serviceToken: 'svc-token',
+      timeoutMs: 15,
+      fetchImpl: async (_url, init) => {
+        if (scenario === 'http_503') {
+          return new Response('service unavailable', { status: 503 });
+        }
+        if (scenario === 'malformed_json') {
+          return new Response('not-json', { status: 200 });
+        }
+        // body_timeout: headers arrive immediately, body stream stalls past timeoutMs
+        const stream = new ReadableStream({
+          start(controller) {
+            init?.signal?.addEventListener('abort', () => {
+              controller.error(new Error('aborted'));
+            });
+          },
+        });
+        return new Response(stream, { status: 200 });
+      },
+    });
+    const res = await handleHostedDispatchRequest({
+      method: 'POST',
+      url: 'https://sponsored.example/_host/dispatch',
+      bodyText: VALID_BODY,
+      catalog,
+      artifacts,
+      loader,
+      sponsorGate: gate,
+    });
+    assert.equal(res.status, 503, `expected 503 for ${scenario}, got ${res.status}`);
+  }
+});

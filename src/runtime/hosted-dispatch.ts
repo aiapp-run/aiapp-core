@@ -41,7 +41,9 @@ export interface HostedLoaderBinding {
 }
 
 export interface HostedSponsorGate {
-  checkSponsorPool(appId: string): Promise<{ readonly allowed: boolean; readonly balanceMilliCredits: number }>;
+  checkSponsorPool(
+    appId: string,
+  ): Promise<{ readonly allowed: boolean; readonly balanceMilliCredits: number; readonly unavailable?: boolean }>;
   recordHostingUsage(usage: {
     readonly appId: string;
     readonly eventId: string;
@@ -67,9 +69,8 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
     async checkSponsorPool(appId: string) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
-      let res: Response;
       try {
-        res = await fetchFn(`${baseOrigin}/api/hosted-apps/hosting-gate/${encodeURIComponent(appId)}`, {
+        const res = await fetchFn(`${baseOrigin}/api/hosted-apps/hosting-gate/${encodeURIComponent(appId)}`, {
           method: 'GET',
           headers: {
             accept: 'application/json',
@@ -77,22 +78,16 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           },
           signal: controller.signal,
         });
-      } catch {
-        return { allowed: false, balanceMilliCredits: 0 };
-      } finally {
-        clearTimeout(timer);
-      }
-      if (!res.ok) {
-        await res.body?.cancel().catch(() => {});
-        return { allowed: false, balanceMilliCredits: 0 };
-      }
-      try {
+        if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
+          return { allowed: false, balanceMilliCredits: 0, unavailable: true };
+        }
         const text = new TextDecoder('utf-8', { fatal: true }).decode(
           await readResponseBodyBounded(res, 65_536),
         );
         const parsed = parseSafeJson(text);
         if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-          return { allowed: false, balanceMilliCredits: 0 };
+          return { allowed: false, balanceMilliCredits: 0, unavailable: true };
         }
         const allowed = Reflect.get(parsed, 'allowed') === true;
         const rawBal = Reflect.get(parsed, 'balanceMilliCredits');
@@ -100,7 +95,9 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           typeof rawBal === 'number' && Number.isSafeInteger(rawBal) && rawBal >= 0 ? rawBal : 0;
         return { allowed, balanceMilliCredits };
       } catch {
-        return { allowed: false, balanceMilliCredits: 0 };
+        return { allowed: false, balanceMilliCredits: 0, unavailable: true };
+      } finally {
+        clearTimeout(timer);
       }
     },
 
@@ -377,6 +374,9 @@ export async function handleHostedDispatchRequest(
 
   if (input.sponsorGate !== undefined) {
     const gate = await input.sponsorGate.checkSponsorPool(resolution.appId);
+    if (gate.unavailable === true) {
+      return refusalResponse('sponsor_meter_unavailable', 'app sponsor meter unavailable', 503);
+    }
     if (!gate.allowed) {
       return refusalResponse('sponsor_pool_exhausted', 'app sponsor pool is exhausted (freeAllowance=0)', 402);
     }
@@ -434,6 +434,9 @@ export async function handleHostedDispatchRequest(
       egressBytes,
     });
     if (!usageResult.ok) {
+      if (usageResult.status === 503) {
+        return refusalResponse('sponsor_meter_unavailable', usageResult.error, 503);
+      }
       return refusalResponse('sponsor_pool_exhausted', 'app sponsor pool exhausted during execution', 402);
     }
   }
