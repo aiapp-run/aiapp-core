@@ -475,3 +475,96 @@ test('A-7: createHostedWorkerHandler serves GET/HEAD /_aiapp/health without cata
   );
   assert.equal(headRes.status, 200);
 });
+
+test('P1-03: handleHostedDispatchRequest retries transient 503 recordHostingUsage with same reservationId/eventId and never releases post-exec reservation', async () => {
+  const loader: HostedLoaderBinding = {
+    async get(_key, factory) {
+      await factory({});
+      return {
+        getEntrypoint() {
+          return {
+            async fetch() {
+              return new Response(JSON.stringify({ ok: true }), { status: 200 });
+            },
+          };
+        },
+      };
+    },
+  };
+
+  let execCount = 0;
+  const countingLoader: HostedLoaderBinding = {
+    async get(key, factory) {
+      execCount += 1;
+      return loader.get(key, factory);
+    },
+  };
+
+  // Case A: transient 503 on first settle attempt succeeds on second attempt with identical reservationId/eventId
+  const attemptsA: Array<{ reservationId?: string; eventId: string }> = [];
+  let releaseCountA = 0;
+  const gateRetryOk: HostedSponsorGate = {
+    async checkSponsorPool() {
+      return { allowed: true, balanceMilliCredits: 100 };
+    },
+    async reserveHostingBudget() {
+      return { ok: true };
+    },
+    async releaseHostingBudget() {
+      releaseCountA += 1;
+    },
+    async recordHostingUsage(input) {
+      attemptsA.push({ reservationId: input.reservationId, eventId: input.eventId });
+      if (attemptsA.length === 1) {
+        return { ok: false, status: 503, error: 'overage transient outage' };
+      }
+      return { ok: true };
+    },
+  };
+  const resA = await handleHostedDispatchRequest({
+    method: 'POST',
+    url: 'https://sponsored.example/_host/dispatch',
+    bodyText: VALID_BODY,
+    catalog,
+    artifacts,
+    loader: countingLoader,
+    sponsorGate: gateRetryOk,
+  });
+  assert.equal(resA.status, 200);
+  assert.equal(execCount, 1);
+  assert.equal(attemptsA.length, 2);
+  assert.equal(attemptsA[0]?.reservationId, attemptsA[1]?.reservationId);
+  assert.equal(attemptsA[0]?.eventId, attemptsA[1]?.eventId);
+  assert.equal(releaseCountA, 0);
+
+  // Case B: persistent 503 after retry returns 503 and does NOT release reservation after execution
+  let releaseCountB = 0;
+  let attemptsB = 0;
+  const gateRetryFail: HostedSponsorGate = {
+    async checkSponsorPool() {
+      return { allowed: true, balanceMilliCredits: 100 };
+    },
+    async reserveHostingBudget() {
+      return { ok: true };
+    },
+    async releaseHostingBudget() {
+      releaseCountB += 1;
+    },
+    async recordHostingUsage() {
+      attemptsB += 1;
+      return { ok: false, status: 503, error: 'persistent outage' };
+    },
+  };
+  const resB = await handleHostedDispatchRequest({
+    method: 'POST',
+    url: 'https://sponsored.example/_host/dispatch',
+    bodyText: VALID_BODY,
+    catalog,
+    artifacts,
+    loader,
+    sponsorGate: gateRetryFail,
+  });
+  assert.equal(resB.status, 503);
+  assert.equal(attemptsB, 2);
+  assert.equal(releaseCountB, 0);
+});

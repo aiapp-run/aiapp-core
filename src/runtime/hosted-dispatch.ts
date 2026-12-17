@@ -546,21 +546,36 @@ export async function handleHostedDispatchRequest(
   if (input.sponsorGate !== undefined) {
     const computeMs = Math.max(1, Math.round(performance.now() - startedAt));
     const egressBytes = Math.max(1, res.body?.byteLength ?? 0);
-    const usageResult = await input.sponsorGate.recordHostingUsage({
+    const meterPayload = {
       appId: resolution.appId,
       eventId: reservationId !== undefined ? `meter-${reservationId}` : crypto.randomUUID(),
       ...(reservationId !== undefined ? { reservationId } : {}),
       requests: 1,
       computeMs,
       egressBytes,
-    });
+    };
+    let usageResult: Awaited<ReturnType<typeof input.sponsorGate.recordHostingUsage>> | undefined;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        usageResult = await input.sponsorGate.recordHostingUsage(meterPayload);
+        if (usageResult.ok || usageResult.status !== 503) {
+          break;
+        }
+      } catch {
+        usageResult = {
+          ok: false,
+          status: 503,
+          error: 'hosted metering transient failure',
+        };
+      }
+    }
     reservationId = undefined;
-    if (!usageResult.ok) {
-      if (usageResult.status === 409) {
+    if (usageResult === undefined || !usageResult.ok) {
+      if (usageResult?.status === 409) {
         return refusalResponse('sponsor_meter_conflict', usageResult.error, 409);
       }
-      if (usageResult.status === 503) {
-        return refusalResponse('sponsor_meter_unavailable', usageResult.error, 503);
+      if (usageResult === undefined || usageResult.status === 503) {
+        return refusalResponse('sponsor_meter_unavailable', usageResult?.error ?? 'hosted metering unavailable', 503);
       }
       return refusalResponse('sponsor_pool_exhausted', 'app sponsor pool exhausted during execution', 402);
     }
