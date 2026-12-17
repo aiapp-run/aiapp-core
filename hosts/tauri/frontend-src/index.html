@@ -31,6 +31,12 @@
         gap: 0.75rem;
         margin: 1rem 0 1.25rem;
       }
+      .header-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+      }
       button {
         padding: 0.55rem 0.9rem;
         border: 1px solid #cbd5e1;
@@ -68,7 +74,10 @@
   </head>
   <body>
     <main>
-      <h1>aiapp-core Tauri Desktop</h1>
+      <div class="header-row">
+        <h1 id="tauri-heading">aiapp-core Tauri Desktop</h1>
+        <button id="btn-lang-toggle" type="button" data-testid="tauri-lang-toggle">中文</button>
+      </div>
       <p id="kernel-banner">DSH Kernel (loading...) + <code>device-file-reader@1.1.0</code></p>
 
       <div class="toolbar">

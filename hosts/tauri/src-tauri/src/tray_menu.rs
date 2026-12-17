@@ -9,6 +9,13 @@ const TRAY_PLATFORM: &str = "tray-menu";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum TrayLocale {
+    En,
+    ZhCn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TrayMenuItemId {
     ShowWindow,
     OpenDomon,
@@ -45,44 +52,83 @@ pub struct TrayMenuState {
     inner: Mutex<TrayMenuSnapshot>,
 }
 
+fn build_tray_items(locale: TrayLocale) -> Vec<TrayMenuItem> {
+    let labels = match locale {
+        TrayLocale::En => (
+            "Show Window",
+            "Open DomonAI",
+            "Open AI App Store",
+            "Toggle Workspace",
+            "Quit",
+        ),
+        TrayLocale::ZhCn => (
+            "显示窗口",
+            "打开 DomonAI",
+            "打开 AI 应用商店",
+            "切换工作区",
+            "退出",
+        ),
+    };
+    vec![
+        TrayMenuItem {
+            id: TrayMenuItemId::ShowWindow,
+            label: labels.0.to_string(),
+            enabled: true,
+        },
+        TrayMenuItem {
+            id: TrayMenuItemId::OpenDomon,
+            label: labels.1.to_string(),
+            enabled: true,
+        },
+        TrayMenuItem {
+            id: TrayMenuItemId::OpenStore,
+            label: labels.2.to_string(),
+            enabled: true,
+        },
+        TrayMenuItem {
+            id: TrayMenuItemId::ToggleWorkspace,
+            label: labels.3.to_string(),
+            enabled: true,
+        },
+        TrayMenuItem {
+            id: TrayMenuItemId::Quit,
+            label: labels.4.to_string(),
+            enabled: true,
+        },
+    ]
+}
+
 impl Default for TrayMenuState {
     fn default() -> Self {
-        Self {
-            inner: Mutex::new(TrayMenuSnapshot {
-                status_summary: "ready".to_string(),
-                items: vec![
-                    TrayMenuItem {
-                        id: TrayMenuItemId::ShowWindow,
-                        label: "Show Window".to_string(),
-                        enabled: true,
-                    },
-                    TrayMenuItem {
-                        id: TrayMenuItemId::OpenDomon,
-                        label: "Open DomonAI".to_string(),
-                        enabled: true,
-                    },
-                    TrayMenuItem {
-                        id: TrayMenuItemId::OpenStore,
-                        label: "Open AI App Store".to_string(),
-                        enabled: true,
-                    },
-                    TrayMenuItem {
-                        id: TrayMenuItemId::ToggleWorkspace,
-                        label: "Toggle Workspace".to_string(),
-                        enabled: true,
-                    },
-                    TrayMenuItem {
-                        id: TrayMenuItemId::Quit,
-                        label: "Quit".to_string(),
-                        enabled: true,
-                    },
-                ],
-            }),
-        }
+        Self::for_locale(TrayLocale::En)
     }
 }
 
 impl TrayMenuState {
+    pub fn for_locale(locale: TrayLocale) -> Self {
+        Self {
+            inner: Mutex::new(TrayMenuSnapshot {
+                status_summary: if matches!(locale, TrayLocale::ZhCn) {
+                    "就绪".to_string()
+                } else {
+                    "ready".to_string()
+                },
+                items: build_tray_items(locale),
+            }),
+        }
+    }
+
+    pub fn set_locale(&self, locale: TrayLocale) -> Result<TrayMenuSnapshot, NativeFsError> {
+        let mut guard = self.inner.lock().map_err(|_| {
+            NativeFsError::new(
+                NativeFsErrorCode::IoError,
+                TRAY_PLATFORM,
+                "tray menu state lock poisoned",
+            )
+        })?;
+        guard.items = build_tray_items(locale);
+        Ok(guard.clone())
+    }
     pub fn snapshot(&self) -> Result<TrayMenuSnapshot, NativeFsError> {
         let guard = self.inner.lock().map_err(|_| {
             NativeFsError::new(
@@ -193,5 +239,10 @@ mod tests {
             tray.dispatch_action(TrayMenuItemId::ShowWindow).unwrap(),
             TrayActionDispatch::FocusMainWindow
         );
+
+        let zh_tray = TrayMenuState::for_locale(TrayLocale::ZhCn);
+        assert_eq!(zh_tray.snapshot().unwrap().items[0].label, "显示窗口");
+        tray.set_locale(TrayLocale::ZhCn).unwrap();
+        assert_eq!(tray.snapshot().unwrap().items[4].label, "退出");
     }
 }

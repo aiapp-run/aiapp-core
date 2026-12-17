@@ -41,6 +41,67 @@ type TauriInvokeFn = <T = unknown>(cmd: string, args?: Record<string, unknown>) 
 const UNKNOWN_HANDLE = 'aiapp-file-ref://00000000-0000-0000-0000-000000000000';
 const UNAUTH_PATH = '/etc/hostname';
 
+type TauriUiLocale = 'zh-CN' | 'en';
+
+const TAURI_UI_COPY: Record<TauriUiLocale, {
+  heading: string;
+  ping: string;
+  selectRead: string;
+  release: string;
+  checkUnauth: string;
+  toggleLabel: string;
+}> = {
+  en: {
+    heading: 'aiapp-core Tauri Desktop',
+    ping: 'Ping Plugin (Alt+P)',
+    selectRead: 'Select & Read File (Alt+S)',
+    release: 'Release Handle (Alt+R)',
+    checkUnauth: 'Check Unauth Guards (Alt+U)',
+    toggleLabel: '中文',
+  },
+  'zh-CN': {
+    heading: 'aiapp-core Tauri 桌面端',
+    ping: '检测插件 (Alt+P)',
+    selectRead: '选择并读取文件 (Alt+S)',
+    release: '释放句柄 (Alt+R)',
+    checkUnauth: '检查未授权拦截 (Alt+U)',
+    toggleLabel: 'EN',
+  },
+};
+
+function detectTauriUiLocale(): TauriUiLocale {
+  try {
+    const saved = localStorage.getItem('aiapp_locale') ?? localStorage.getItem('domon:locale');
+    if (saved && saved.toLowerCase().startsWith('zh')) return 'zh-CN';
+    if (saved && saved.toLowerCase().startsWith('en')) return 'en';
+  } catch {
+  }
+  const nav = typeof navigator !== 'undefined' ? (navigator.languages?.[0] ?? navigator.language ?? '') : '';
+  return String(nav).toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+}
+
+let currentUiLocale: TauriUiLocale = detectTauriUiLocale();
+
+function applyTauriUiLocale(locale: TauriUiLocale): void {
+  currentUiLocale = locale;
+  const copy = TAURI_UI_COPY[locale];
+  document.documentElement.lang = locale;
+  const set = (id: string, text: string) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+  set('tauri-heading', copy.heading);
+  set('btn-ping', copy.ping);
+  set('btn-select-read', copy.selectRead);
+  set('btn-release', copy.release);
+  set('btn-check-unauth', copy.checkUnauth);
+  set('btn-lang-toggle', copy.toggleLabel);
+  try {
+    localStorage.setItem('aiapp_locale', locale);
+  } catch {
+  }
+}
+
 let activeServices: DeviceFileReaderServices | null = null;
 let lastHandle: string | null = null;
 let busy = false;
@@ -283,6 +344,10 @@ async function bootstrap(): Promise<void> {
     };
   }
 
+  applyTauriUiLocale(currentUiLocale);
+  document.getElementById('btn-lang-toggle')?.addEventListener('click', () => {
+    applyTauriUiLocale(currentUiLocale === 'zh-CN' ? 'en' : 'zh-CN');
+  });
   wireControls();
 
   const { openTrustedAppBaseContext, hostLoaderStatus } = await import('./dsh-kernel-base.js');
