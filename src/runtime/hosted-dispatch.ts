@@ -921,7 +921,13 @@ export async function handleHostedServiceDispatchRequest(
       attributionHeaders,
     );
   }
-  const grantedScopes = [...new Set(requiredScopes)].sort();
+  const servicePrefix = `${serviceRef.alias}:`;
+  const grantedScopes = [
+    ...new Set([
+      ...requiredScopes,
+      ...[...callerScopes].filter((scope) => scope.startsWith(servicePrefix)),
+    ]),
+  ].sort();
 
   if (input.verifiedUser.callerKind === 'agent') {
     const sideEffect = serviceRef.sideEffect;
