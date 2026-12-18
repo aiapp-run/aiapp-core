@@ -570,7 +570,7 @@ test('handleHostedServiceDispatchRequest routes stateful-worker by exportName wh
     bodyText: JSON.stringify({ operation: 'gitcellWhoami' }),
     catalog,
     loader: null,
-    verifiedUser: { id: 'u1', scopes: ['gitcell:read'] },
+    verifiedUser: { id: 'u1', scopes: ['gitcell:read', 'gitcell:write', 'unrelated:admin'] },
     resolveStatefulWorker: () => ({
       fetch: async (req) => {
         capturedUrl = req.url;
@@ -586,4 +586,79 @@ test('handleHostedServiceDispatchRequest routes stateful-worker by exportName wh
   assert.equal(capturedUrl, 'https://stateful-worker.internal/service/gitcell');
   assert.equal(capturedBody?.service?.alias, 'repo-alias');
   assert.equal(capturedBody?.service?.exportName, 'gitcell');
+  assert.deepEqual(capturedBody?.context?.grantedScopes, ['gitcell:read', 'gitcell:write']);
+
+  // Also verify shared-isolate Worker Loader routes by exportName and forwards exportName scopes
+  const r2 = createR2Bucket();
+  const providerHost = r2.putCode('export default { async fetch() { return new Response("ok"); } };');
+  const providerLock = makeLock({
+    appId: 'comfy-provider',
+    environment: 'local',
+    origin: 'https://comfy-provider.aiapp.run',
+    hostDigest: providerHost.digest,
+    hostByteSize: providerHost.byteSize,
+  });
+  seedRelease(adapter, {
+    appId: 'comfy-provider',
+    environment: 'local',
+    origin: 'https://comfy-provider.aiapp.run',
+    lock: providerLock,
+  });
+  const callerIsolateLock = makeLock({
+    appId: 'caller-isolate-app',
+    environment: 'local',
+    origin: 'https://caller-isolate.aiapp.run',
+    hostDigest: `sha256:${'c'.repeat(64)}`,
+    hostByteSize: 10,
+    serviceRefs: [
+      {
+        alias: 'studio-comfy',
+        providerAppId: 'comfy-provider',
+        exportName: 'comfyui-l3',
+        interfaceVersion: 1,
+        scopes: ['comfyui-l3:read'],
+      },
+    ],
+  });
+  seedRelease(adapter, {
+    appId: 'caller-isolate-app',
+    environment: 'local',
+    origin: 'https://caller-isolate.aiapp.run',
+    lock: callerIsolateLock,
+  });
+
+  let capturedIsolateUrl = null;
+  let capturedIsolateBody = null;
+  const isolateRes = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller-isolate.aiapp.run/service/studio-comfy',
+    alias: 'studio-comfy',
+    bodyText: JSON.stringify({ operation: 'comfyObjectInfo' }),
+    catalog,
+    artifacts: createR2ArtifactFace(r2),
+    loader: {
+      async get() {
+        return {
+          getEntrypoint() {
+            return {
+              async fetch(req) {
+                capturedIsolateUrl = req.url;
+                capturedIsolateBody = JSON.parse(await req.text());
+                return new Response(JSON.stringify({ ok: true }), {
+                  status: 200,
+                  headers: { 'content-type': 'application/json' },
+                });
+              },
+            };
+          },
+        };
+      },
+    },
+    verifiedUser: { id: 'u1', scopes: ['comfyui-l3:read', 'comfyui-l3:write', 'unrelated:admin'] },
+  });
+  assert.equal(isolateRes.status, 200);
+  assert.equal(capturedIsolateUrl, 'https://isolate.internal/service/comfyui-l3');
+  assert.equal(capturedIsolateBody?.service?.alias, 'studio-comfy');
+  assert.equal(capturedIsolateBody?.service?.exportName, 'comfyui-l3');
+  assert.deepEqual(capturedIsolateBody?.context?.grantedScopes, ['comfyui-l3:read', 'comfyui-l3:write']);
 });

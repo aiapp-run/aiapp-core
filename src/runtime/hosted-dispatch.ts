@@ -1099,11 +1099,20 @@ export async function handleHostedServiceDispatchRequest(
       attributionHeaders,
     );
   }
-  const servicePrefix = `${serviceRef.alias}:`;
+  const allowedScopePrefixes = new Set([
+    `${serviceRef.alias}:`,
+    `${serviceRef.exportName}:`,
+    `${serviceRef.providerAppId}:`,
+  ]);
   const grantedScopes = [
     ...new Set([
       ...requiredScopes,
-      ...[...callerScopes].filter((scope) => scope.startsWith(servicePrefix)),
+      ...[...callerScopes].filter((scope) => {
+        for (const prefix of allowedScopePrefixes) {
+          if (scope.startsWith(prefix)) return true;
+        }
+        return false;
+      }),
     ]),
   ].sort();
 
@@ -1369,7 +1378,7 @@ export async function handleHostedServiceDispatchRequest(
     hasAppData: appDataBinding !== undefined,
   });
   const stub = await input.loader.get(cacheKey, async () => workerConfig);
-  const isolateRequest = new Request(`https://isolate.internal/service/${encodeURIComponent(serviceRef.alias)}`, {
+  const isolateRequest = new Request(`https://isolate.internal/service/${encodeURIComponent(serviceRef.exportName)}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
