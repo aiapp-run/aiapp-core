@@ -658,7 +658,7 @@ test('stateful-worker Service Binding dispatch forwards online envelope + narrow
       tenantId: 't_1',
       callerAppId: 'app-caller',
       callerReleaseId: 'rel_caller_1',
-      grantedScopes: ['gitcell:read'],
+      grantedScopes: ['gitcell:read', 'gitcell:write'],
     },
     service: {
       alias: 'gitcell',
@@ -673,7 +673,7 @@ test('stateful-worker Service Binding dispatch forwards online envelope + narrow
   const verifiedForwarded = await verifyWebSessionToken(forwardedToken!, gitcellSecret);
   expect(verifiedForwarded?.id).toBe('usr_alice');
   expect(verifiedForwarded?.tenantId).toBe('t_1');
-  expect(verifiedForwarded?.scopes).toEqual(['gitcell:read']);
+  expect(verifiedForwarded?.scopes).toEqual(['gitcell:read', 'gitcell:write']);
 
   // 2. Agent without confirmation is blocked BEFORE hitting stateful-worker
   const blockedAgent = await handleHostedServiceDispatchRequest({

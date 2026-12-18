@@ -21,7 +21,7 @@ import {
   type HostedResponse,
 } from './hosted-entry.js';
 import { BASELINE_SECURITY_HEADERS } from './security-headers.js';
-import { readResponseBodyBounded } from './loader/index.js';
+import { readResponseBodyBounded } from './response-body-bounded.js';
 import { mintWebSessionToken } from './web-session-token.js';
 
 /** Worker config the loader seam hands to the `env.LOADER` binding. */
