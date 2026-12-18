@@ -451,3 +451,87 @@ test('appId-scoped capability bridge fetch bounds PUT body to 64 KiB and rejects
   const badJson = await badPut.json();
   assert.equal(badJson.error, 'invalid_value');
 });
+
+test('handleHostedServiceDispatchRequest enforces incremental byte cap and post-header body deadline', async () => {
+  const adapter = createSqliteD1Adapter();
+  const catalog = new D1HostedCatalogFace(adapter);
+  const serviceRef = {
+    alias: 'gitcell',
+    providerAppId: 'gitcell-app',
+    exportName: 'gitcell',
+    interfaceVersion: 1,
+    scopes: ['gitcell:read'],
+  };
+  const callerLock = makeLock({
+    appId: 'caller-app',
+    environment: 'local',
+    origin: 'https://caller.aiapp.run',
+    hostDigest: `sha256:${'b'.repeat(64)}`,
+    hostByteSize: 10,
+    serviceRefs: [serviceRef],
+  });
+  seedRelease(adapter, {
+    appId: 'caller-app',
+    environment: 'local',
+    origin: 'https://caller.aiapp.run',
+    lock: callerLock,
+  });
+
+  // 1. Streaming body exceeding maxResponseBytes cancels stream and returns 502
+  let streamCancelled = false;
+  const oversizeRes = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.aiapp.run/service/gitcell',
+    alias: 'gitcell',
+    bodyText: '{}',
+    catalog,
+    loader: null,
+    verifiedUser: { id: 'u1', scopes: ['gitcell:read'] },
+    maxResponseBytes: 64,
+    resolveStatefulWorker: () => ({
+      fetch: async () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              controller.enqueue(new Uint8Array(40));
+            },
+            cancel() {
+              streamCancelled = true;
+            },
+          }),
+          { status: 200 },
+        ),
+    }),
+  });
+  assert.equal(oversizeRes.status, 502);
+  assert.equal(streamCancelled, true);
+
+  // 2. Slow body exceeding timeoutMs after headers arrive cancels stream and returns 504
+  let slowCancelled = false;
+  const slowRes = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.aiapp.run/service/gitcell',
+    alias: 'gitcell',
+    bodyText: '{}',
+    catalog,
+    loader: null,
+    verifiedUser: { id: 'u1', scopes: ['gitcell:read'] },
+    timeoutMs: 30,
+    resolveStatefulWorker: () => ({
+      fetch: async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('partial'));
+            },
+            cancel() {
+              slowCancelled = true;
+            },
+          }),
+          { status: 200 },
+        ),
+    }),
+  });
+  assert.equal(slowRes.status, 504);
+  assert.equal(slowCancelled, true);
+});

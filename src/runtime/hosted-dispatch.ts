@@ -24,6 +24,79 @@ import { BASELINE_SECURITY_HEADERS } from './security-headers.js';
 import { readResponseBodyBounded } from './response-body-bounded.js';
 import { mintWebSessionToken } from './web-session-token.js';
 
+type BoundedBodyReadResult =
+  | { readonly ok: true; readonly bytes: Uint8Array }
+  | { readonly ok: false; readonly reason: 'timeout' | 'too_large' | 'read_error' };
+
+async function readBoundedResponseWithDeadline(
+  res: Response,
+  maxBytes: number,
+  deadlineAtMs: number,
+): Promise<BoundedBodyReadResult> {
+  const rawLength = res.headers.get('content-length');
+  if (rawLength !== null) {
+    const trimmed = rawLength.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const declared = Number(trimmed);
+      if (Number.isSafeInteger(declared) && declared > maxBytes) {
+        await res.body?.cancel().catch(() => {});
+        return { ok: false, reason: 'too_large' };
+      }
+    }
+  }
+  const reader = res.body?.getReader();
+  if (reader === undefined) {
+    return { ok: true, bytes: new Uint8Array(0) };
+  }
+  const remainingMs = Math.max(1, deadlineAtMs - Date.now());
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      void reader.cancel().catch(() => {});
+      reject(new Error('service dispatch body timeout'));
+    }, remainingMs);
+    timer.unref?.();
+  });
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    const readLoop = async (): Promise<Uint8Array> => {
+      for (;;) {
+        const read = await reader.read();
+        if (read.done) break;
+        total += read.value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new Error('byte limit');
+        }
+        chunks.push(read.value);
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return bytes;
+    };
+    const bytes = await Promise.race([readLoop(), timeoutPromise]);
+    return { ok: true, bytes };
+  } catch (err) {
+    if (timedOut) {
+      return { ok: false, reason: 'timeout' };
+    }
+    if (err instanceof Error && err.message === 'byte limit') {
+      return { ok: false, reason: 'too_large' };
+    }
+    return { ok: false, reason: 'read_error' };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    reader.releaseLock();
+  }
+}
+
 /** Worker config the loader seam hands to the `env.LOADER` binding. */
 export type HostedLoaderWorkerConfig = IsolateWorkerConfig;
 
@@ -1065,6 +1138,7 @@ export async function handleHostedServiceDispatchRequest(
 
   const timeoutMs = input.timeoutMs ?? DEFAULT_SERVICE_TIMEOUT_MS;
   const maxBytes = input.maxResponseBytes ?? DEFAULT_SERVICE_MAX_RESPONSE_BYTES;
+  const deadlineAtMs = Date.now() + timeoutMs;
 
   const statefulWorker = input.resolveStatefulWorker?.(serviceRef.providerAppId) ?? null;
   if (statefulWorker !== null) {
@@ -1160,10 +1234,17 @@ export async function handleHostedServiceDispatchRequest(
       if (swTimeoutHandle !== undefined) clearTimeout(swTimeoutHandle);
     }
 
-    const rawBuf = new Uint8Array(await swRes.arrayBuffer());
-    if (rawBuf.byteLength > maxBytes) {
-      return constantTextResponse(502, 'aiapp-core: service response too large\n', attributionHeaders);
+    const bodyResult = await readBoundedResponseWithDeadline(swRes, maxBytes, deadlineAtMs);
+    if (!bodyResult.ok) {
+      if (bodyResult.reason === 'timeout') {
+        return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
+      }
+      if (bodyResult.reason === 'too_large') {
+        return constantTextResponse(502, 'aiapp-core: service response too large\n', attributionHeaders);
+      }
+      return constantTextResponse(502, 'aiapp-core: service dispatch error\n', attributionHeaders);
     }
+    const rawBuf = bodyResult.bytes;
     const swSideEffect = swRes.headers.get('x-aiapp-side-effect');
     return {
       status: swRes.status,
@@ -1305,7 +1386,7 @@ export async function handleHostedServiceDispatchRequest(
     isolateRes = await Promise.race([
       stub.getEntrypoint().fetch(isolateRequest),
       new Promise<never>((_, reject) => {
-        timeoutHandle = setTimeout(() => reject(new Error('service dispatch timeout')), timeoutMs);
+        timeoutHandle = setTimeout(() => reject(new Error('service dispatch timeout')), Math.max(1, deadlineAtMs - Date.now()));
       }),
     ]);
   } catch {
@@ -1314,10 +1395,17 @@ export async function handleHostedServiceDispatchRequest(
     if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
   }
 
-  const rawBuf = new Uint8Array(await isolateRes.arrayBuffer());
-  if (rawBuf.byteLength > maxBytes) {
-    return constantTextResponse(502, 'aiapp-core: service response too large\n', attributionHeaders);
+  const bodyResult = await readBoundedResponseWithDeadline(isolateRes, maxBytes, deadlineAtMs);
+  if (!bodyResult.ok) {
+    if (bodyResult.reason === 'timeout') {
+      return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
+    }
+    if (bodyResult.reason === 'too_large') {
+      return constantTextResponse(502, 'aiapp-core: service response too large\n', attributionHeaders);
+    }
+    return constantTextResponse(502, 'aiapp-core: service dispatch error\n', attributionHeaders);
   }
+  const rawBuf = bodyResult.bytes;
   return {
     status: isolateRes.status,
     headers: baseHeaders({
