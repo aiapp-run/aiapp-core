@@ -54,7 +54,7 @@ export interface HostedSponsorGate {
   releaseHostingBudget?(input: {
     readonly appId: string;
     readonly operationId: string;
-  }): Promise<void>;
+  }): Promise<void | { readonly ok: true } | { readonly ok: false; readonly status: number; readonly error: string }>;
   recordHostingUsage(usage: {
     readonly appId: string;
     readonly eventId: string;
@@ -176,8 +176,16 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           },
         );
         await res.body?.cancel().catch(() => {});
+        if (!res.ok) {
+          return {
+            ok: false as const,
+            status: res.status === 409 ? 409 : res.status >= 400 && res.status < 500 ? res.status : 503,
+            error: `hosted_release_http_${res.status}`,
+          };
+        }
+        return { ok: true as const };
       } catch {
-        // Best-effort release.
+        return { ok: false as const, status: 503, error: 'hosted_release_unreachable' };
       } finally {
         clearTimeout(timer);
       }
@@ -254,6 +262,7 @@ export interface PendingHostedSettlementRecord {
   readonly appId: string;
   readonly eventId: string;
   readonly reservationId?: string;
+  readonly action?: 'settle' | 'release';
   readonly requests: number;
   readonly computeMs: number;
   readonly egressBytes: number;
@@ -340,6 +349,7 @@ export function createD1PendingHostedSettlementStore(db: PendingSettlementD1Like
           appId,
           eventId,
           ...(typeof reservationId === 'string' ? { reservationId } : {}),
+          action: eventId.startsWith('release-') && requests === 0 ? 'release' : 'settle',
           requests,
           computeMs,
           egressBytes,
@@ -380,6 +390,37 @@ export async function reconcilePendingHostedSettlements(
   let resolved = 0;
   let retained = 0;
   for (const record of due) {
+    if (record.action === 'release') {
+      const releaseFn = sponsorGate.releaseHostingBudget;
+      if (releaseFn === undefined || record.reservationId === undefined) {
+        await store.markTerminalFailure(record.eventId, 'release_unconfigured');
+        retained += 1;
+        continue;
+      }
+      let releaseOutcome: Awaited<ReturnType<NonNullable<HostedSponsorGate['releaseHostingBudget']>>>;
+      try {
+        releaseOutcome = await releaseFn({
+          appId: record.appId,
+          operationId: record.reservationId,
+        });
+      } catch (err) {
+        await store.recordAttemptFailure(record.eventId, err instanceof Error ? err.message : String(err));
+        retained += 1;
+        continue;
+      }
+      if (releaseOutcome === undefined || releaseOutcome.ok) {
+        await store.markResolved(record.eventId);
+        resolved += 1;
+      } else if (releaseOutcome.status === 503) {
+        await store.recordAttemptFailure(record.eventId, releaseOutcome.error);
+        retained += 1;
+      } else {
+        await store.markTerminalFailure(record.eventId, `${releaseOutcome.status}:${releaseOutcome.error}`);
+        retained += 1;
+      }
+      continue;
+    }
+
     let outcome: Awaited<ReturnType<typeof sponsorGate.recordHostingUsage>>;
     try {
       outcome = await sponsorGate.recordHostingUsage({
@@ -628,7 +669,71 @@ export async function handleHostedDispatchRequest(
     if (reservationId === undefined || input.sponsorGate?.releaseHostingBudget === undefined) return;
     const opId = reservationId;
     reservationId = undefined;
-    await input.sponsorGate.releaseHostingBudget({ appId: resolution.appId, operationId: opId }).catch(() => {});
+    let releaseOutcome:
+      | Awaited<ReturnType<NonNullable<HostedSponsorGate['releaseHostingBudget']>>>
+      | undefined;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        releaseOutcome = await input.sponsorGate.releaseHostingBudget({
+          appId: resolution.appId,
+          operationId: opId,
+        });
+        if (releaseOutcome === undefined || releaseOutcome.ok || releaseOutcome.status !== 503) {
+          break;
+        }
+      } catch (err) {
+        releaseOutcome = {
+          ok: false,
+          status: 503,
+          error: err instanceof Error ? err.message : 'hosted_release_transient_failure',
+        };
+      }
+    }
+    if (releaseOutcome !== undefined && !releaseOutcome.ok) {
+      const isTransient503 = releaseOutcome.status === 503;
+      const failureLabel = isTransient503
+        ? releaseOutcome.error
+        : `${releaseOutcome.status}:${releaseOutcome.error}`;
+      const releaseRecord: PendingHostedSettlementRecord = {
+        appId: resolution.appId,
+        eventId: `release-${opId}`,
+        reservationId: opId,
+        action: 'release',
+        requests: 0,
+        computeMs: 0,
+        egressBytes: 0,
+      };
+      if (input.pendingSettlementStore !== undefined) {
+        try {
+          await input.pendingSettlementStore.save(releaseRecord, failureLabel);
+          if (!isTransient503) {
+            await input.pendingSettlementStore.markTerminalFailure(releaseRecord.eventId, failureLabel);
+          }
+        } catch (saveErr) {
+          console.error(
+            JSON.stringify({
+              component: 'aiapp-core-hosted',
+              kind: 'pending_release_save_failed',
+              appId: releaseRecord.appId,
+              eventId: releaseRecord.eventId,
+              reservationId: opId,
+              error: saveErr instanceof Error ? saveErr.message : String(saveErr),
+            }),
+          );
+        }
+      } else {
+        console.error(
+          JSON.stringify({
+            component: 'aiapp-core-hosted',
+            kind: 'pending_release_unpersisted',
+            appId: releaseRecord.appId,
+            eventId: releaseRecord.eventId,
+            reservationId: opId,
+            error: failureLabel,
+          }),
+        );
+      }
+    }
   };
 
   if (input.sponsorGate !== undefined) {

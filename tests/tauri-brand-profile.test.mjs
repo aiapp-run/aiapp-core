@@ -227,7 +227,7 @@ test('download manifest contract: builds, validates, serializes SHA256SUMS, and 
   const domonProfile = loadTauriBrandProfile(BRANDS_DIR, 'domon');
   const version = '0.2.0';
   const releaseTag = 'domon-v0.2.0';
-  const baseUrl = `https://github.com/domon-ai/domon-desktop/releases/download/${releaseTag}`;
+  const baseUrl = `https://github.com/aiapp-run/aiapp-core/releases/download/${releaseTag}`;
 
   const artifacts = TAURI_PLATFORM_IDS.map((platform, idx) => {
     const filename = buildDefaultArtifactFilename(domonProfile, version, platform);
@@ -442,7 +442,7 @@ test('path containment and symlink security: blocks icons.dir escapes, iconPathP
       '--tag',
       'domon-v0.3.0',
       '--download-base-url',
-      'https://github.com/domon-ai/domon-desktop/releases/download/domon-v0.3.0',
+      'https://github.com/aiapp-run/aiapp-core/releases/download/domon-v0.3.0',
       '--artifacts-dir',
       symArtifactsDir,
       '--out',
@@ -523,7 +523,7 @@ test('CLI scripts/build-tauri-brand.mjs: generates merged config, scans artifact
       '--tag',
       'domon-v0.3.0',
       '--download-base-url',
-      'https://github.com/domon-ai/domon-desktop/releases/download/domon-v0.3.0',
+      'https://github.com/aiapp-run/aiapp-core/releases/download/domon-v0.3.0',
       '--artifacts-dir',
       artifactsDir,
       '--released-at',

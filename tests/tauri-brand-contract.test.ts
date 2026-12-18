@@ -47,7 +47,7 @@ test.describe('hosts/tauri/contracts/brand-profile TypeScript contract', () => {
       version: '0.4.0',
       releaseTag: 'domon-v0.4.0',
       releasedAt: '2026-12-08T16:00:00.000Z',
-      downloadBaseUrl: 'https://github.com/domon-ai/domon-desktop/releases/download/domon-v0.4.0',
+      downloadBaseUrl: 'https://github.com/aiapp-run/aiapp-core/releases/download/domon-v0.4.0',
       artifacts: TAURI_PLATFORM_IDS.map((platform, idx) => ({
         platform,
         filename: buildDefaultArtifactFilename(profile, '0.4.0', platform),

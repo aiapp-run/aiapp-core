@@ -44,8 +44,8 @@
     "svg": "icon.svg"
   },
   "release": {
-    "githubRepo": "domon-ai/domon-desktop",
-    "downloadBaseUrl": "https://github.com/domon-ai/domon-desktop/releases/download",
+    "githubRepo": "aiapp-run/aiapp-core",
+    "downloadBaseUrl": "https://github.com/aiapp-run/aiapp-core/releases/download",
     "manifestFilename": "domon-downloads.json"
   }
 }

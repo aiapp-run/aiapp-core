@@ -775,3 +775,110 @@ test('P1-03: handleHostedDispatchRequest retries transient 503 recordHostingUsag
     assert.equal(rowImm?.last_error, `${rejectStatus}:imm_${rejectStatus}`);
   }
 });
+
+test('hosted-dispatch persists failed releaseHostingBudget and reconciles it on scheduled replay', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(`
+    CREATE TABLE pending_hosted_settlements (
+      event_id TEXT PRIMARY KEY,
+      app_id TEXT NOT NULL,
+      reservation_id TEXT,
+      requests INTEGER NOT NULL,
+      compute_ms INTEGER NOT NULL,
+      egress_bytes INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+  `);
+  const d1Db = {
+    prepare(sql: string) {
+      const stmt = sqlite.prepare(sql);
+      const makeBound = (values: unknown[]) => ({
+        bind() {
+          throw new Error('unexpected rebind');
+        },
+        async all() {
+          return { results: stmt.all(...(values as never[])) as Record<string, unknown>[] };
+        },
+        async run() {
+          stmt.run(...(values as never[]));
+          return { success: true };
+        },
+      });
+      return {
+        bind(...values: unknown[]) {
+          return makeBound(values);
+        },
+        async all() {
+          return makeBound([]).all();
+        },
+        async run() {
+          return makeBound([]).run();
+        },
+      };
+    },
+  };
+  const pendingStore = createD1PendingHostedSettlementStore(d1Db);
+
+  const throwingLoader: HostedLoaderBinding = {
+    async get() {
+      return {
+        getEntrypoint() {
+          return {
+            async fetch() {
+              throw new Error('dispatch_loader_boom');
+            },
+          };
+        },
+      };
+    },
+  };
+
+  let releaseCalls = 0;
+  let releaseShouldSucceed = false;
+  const gate: HostedSponsorGate = {
+    async checkSponsorPool() {
+      return { allowed: true, balanceMilliCredits: 100 };
+    },
+    async reserveHostingBudget() {
+      return { ok: true };
+    },
+    async releaseHostingBudget() {
+      releaseCalls += 1;
+      if (!releaseShouldSucceed) {
+        return { ok: false, status: 503, error: 'hosted_release_http_503' };
+      }
+      return { ok: true };
+    },
+    async recordHostingUsage() {
+      return { ok: true };
+    },
+  };
+
+  const res = await handleHostedDispatchRequest({
+    method: 'POST',
+    url: 'https://sponsored.example/_host/dispatch',
+    bodyText: VALID_BODY,
+    catalog,
+    artifacts,
+    loader: throwingLoader,
+    sponsorGate: gate,
+    pendingSettlementStore: pendingStore,
+  });
+  assert.equal(res.status, 503);
+  assert.equal(releaseCalls, 2);
+
+  const due = await pendingStore.listDue(10);
+  assert.equal(due.length, 1);
+  assert.equal(due[0]?.action, 'release');
+  assert.ok(due[0]?.eventId.startsWith('release-'));
+
+  releaseShouldSucceed = true;
+  const rec = await reconcilePendingHostedSettlements(pendingStore, gate);
+  assert.deepEqual(rec, { processed: 1, resolved: 1, retained: 0 });
+  assert.equal((await pendingStore.listDue(10)).length, 0);
+});
