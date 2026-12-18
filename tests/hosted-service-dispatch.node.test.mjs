@@ -535,3 +535,55 @@ test('handleHostedServiceDispatchRequest enforces incremental byte cap and post-
   assert.equal(slowRes.status, 504);
   assert.equal(slowCancelled, true);
 });
+
+test('handleHostedServiceDispatchRequest routes stateful-worker by exportName while preserving caller alias in envelope', async () => {
+  const adapter = createSqliteD1Adapter();
+  const catalog = new D1HostedCatalogFace(adapter);
+  const serviceRef = {
+    alias: 'repo-alias',
+    providerAppId: 'gitcell',
+    exportName: 'gitcell',
+    interfaceVersion: 1,
+    scopes: ['gitcell:read'],
+  };
+  const callerLock = makeLock({
+    appId: 'caller-app',
+    environment: 'local',
+    origin: 'https://caller.aiapp.run',
+    hostDigest: `sha256:${'b'.repeat(64)}`,
+    hostByteSize: 10,
+    serviceRefs: [serviceRef],
+  });
+  seedRelease(adapter, {
+    appId: 'caller-app',
+    environment: 'local',
+    origin: 'https://caller.aiapp.run',
+    lock: callerLock,
+  });
+
+  let capturedUrl = null;
+  let capturedBody = null;
+  const res = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.aiapp.run/service/repo-alias',
+    alias: 'repo-alias',
+    bodyText: JSON.stringify({ operation: 'gitcellWhoami' }),
+    catalog,
+    loader: null,
+    verifiedUser: { id: 'u1', scopes: ['gitcell:read'] },
+    resolveStatefulWorker: () => ({
+      fetch: async (req) => {
+        capturedUrl = req.url;
+        capturedBody = JSON.parse(await req.text());
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(capturedUrl, 'https://stateful-worker.internal/service/gitcell');
+  assert.equal(capturedBody?.service?.alias, 'repo-alias');
+  assert.equal(capturedBody?.service?.exportName, 'gitcell');
+});

@@ -1213,7 +1213,7 @@ export async function handleHostedServiceDispatchRequest(
       );
     }
 
-    const swRequest = new Request(`https://stateful-worker.internal/service/${encodeURIComponent(serviceRef.alias)}`, {
+    const swRequest = new Request(`https://stateful-worker.internal/service/${encodeURIComponent(serviceRef.exportName)}`, {
       method: 'POST',
       headers: swHeaders,
       body: JSON.stringify(envelope),
