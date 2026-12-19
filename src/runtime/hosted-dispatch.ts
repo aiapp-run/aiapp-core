@@ -1340,7 +1340,15 @@ export async function handleHostedServiceDispatchRequest(
     return constantTextResponse(400, 'aiapp-core: service dispatch request rejected\n', attributionHeaders);
   }
 
-  const bytes = await input.artifacts.loadArtifact(managed.hostModuleDigest);
+  let bytes: Uint8Array | null;
+  try {
+    bytes = await raceWithDeadline(input.artifacts.loadArtifact(managed.hostModuleDigest));
+  } catch (err) {
+    if (err instanceof Error && err.message === 'service dispatch timeout') {
+      return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
+    }
+    return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n', attributionHeaders);
+  }
   if (bytes === null || !(await verifyArtifactSha256(bytes, managed.hostModuleDigest))) {
     return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n', attributionHeaders);
   }

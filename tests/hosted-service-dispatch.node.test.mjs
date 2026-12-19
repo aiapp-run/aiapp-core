@@ -721,3 +721,58 @@ test('P2-07: handleHostedServiceDispatchRequest fails closed with 504 before inv
   assert.equal(loaderInvoked, false);
   assert.equal(swInvoked, false);
 });
+
+test('P2-07b: handleHostedServiceDispatchRequest fails closed with 504 when loadArtifact exceeds deadline', async () => {
+  let loaderInvoked = false;
+  const res = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.aiapp.run/service/slow-art',
+    alias: 'slow-art',
+    bodyText: JSON.stringify({ op: 'ping' }),
+    timeoutMs: 15,
+    catalog: {
+      resolveEntry: () => ({
+        status: 'ok',
+        appId: 'caller-app',
+        environment: 'local',
+        releaseId: 'rel-1',
+        canonicalOrigin: 'https://caller.aiapp.run',
+        publicOrigins: ['https://caller.aiapp.run'],
+        hostDepsRevoked: false,
+        artifacts: [],
+        serviceRefs: [
+          {
+            alias: 'slow-art',
+            providerAppId: 'provider-app',
+            exportName: 'slow-svc',
+            interfaceVersion: 1,
+          },
+        ],
+      }),
+      async resolveManagedService() {
+        return {
+          status: 'ok',
+          providerAppId: 'provider-app',
+          releaseId: 'rel-svc-1',
+          hostModuleDigest: `sha256:${'a'.repeat(64)}`,
+          devOnly: false,
+        };
+      },
+    },
+    artifacts: {
+      async loadArtifact() {
+        await new Promise((r) => setTimeout(r, 40));
+        return new Uint8Array();
+      },
+    },
+    loader: {
+      async get() {
+        loaderInvoked = true;
+        throw new Error('should not be called');
+      },
+    },
+    verifiedUser: { id: 'u1', scopes: [] },
+  });
+  assert.equal(res.status, 504);
+  assert.equal(loaderInvoked, false);
+});
