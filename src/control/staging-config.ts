@@ -2606,7 +2606,7 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
             dsh: {
               sourcesEnvKey: 'DSH_OAUTH_CLIENT_SOURCES',
               callbacksEnvKey: 'DSH_OAUTH_CALLBACKS',
-              sourceIds: ['domon-dsh'],
+              sourceIds: ['domon-dsh', 'aiapp-dsh'],
               redirectUris: [
                 'https://staging-dsh.aiapp.run/auth/callback',
                 'https://staging-domon.aiapp.run/auth/callback',
@@ -2666,7 +2666,7 @@ export const DEFAULT_STAGING_TOPOLOGY: StagingTopologyContract = parseStagingTop
           APP_SSO_ENABLED: '1',
           STORE_OAUTH_CLIENT_SOURCES: 'domon-store',
           STORE_OAUTH_CALLBACKS: 'https://staging-store.aiapp.run/auth/callback',
-          DSH_OAUTH_CLIENT_SOURCES: 'domon-dsh',
+          DSH_OAUTH_CLIENT_SOURCES: 'domon-dsh,aiapp-dsh',
           DSH_OAUTH_CALLBACKS:
             'https://staging-dsh.aiapp.run/auth/callback,https://staging-domon.aiapp.run/auth/callback',
           GITCELL_OAUTH_CLIENT_SOURCES: 'domon-git',

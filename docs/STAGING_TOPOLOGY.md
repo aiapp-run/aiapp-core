@@ -44,7 +44,7 @@ All four client families request scope `app:identity` with PKCE method `S256`. `
 | `core` | `session-consumer` (`ZA01`) | None | None | None |
 | `domon` | `issuer` | Authoritative provider | `APP_SSO_ENABLED=1`, `PUBLIC_BASE_URL=https://staging-auth.aiapp.run` | Pins all four family callback lists below |
 | `store` | `client` (`store`) | `store_domon-store` | `STORE_OAUTH_CLIENT_SOURCES=domon-store`, `STORE_OAUTH_CALLBACKS` | `https://staging-store.aiapp.run/auth/callback` |
-| `dsh` | `client` (`dsh`) | `dsh_domon-dsh` | `DSH_OAUTH_CLIENT_SOURCES=domon-dsh`, `DSH_OAUTH_CALLBACKS` | `https://staging-dsh.aiapp.run/auth/callback`, `https://staging-domon.aiapp.run/auth/callback` |
+| `dsh` | `client` (`dsh`) | `dsh_domon-dsh`, `dsh_aiapp-dsh` | `DSH_OAUTH_CLIENT_SOURCES=domon-dsh,aiapp-dsh`, `DSH_OAUTH_CALLBACKS` | `https://staging-dsh.aiapp.run/auth/callback`, `https://staging-domon.aiapp.run/auth/callback` |
 | `gitcell` | `client` (`gitcell`) | `gitcell_domon-git` | `GITCELL_OAUTH_CLIENT_SOURCES=domon-git`, `GITCELL_OAUTH_CALLBACKS` | `https://staging-git.aiapp.run/user/oauth2/domon-git/callback` |
 | `comfyui` | `client` (`comfyui`) | `comfyui_domon-comfyui` | `COMFYUI_OAUTH_CLIENT_SOURCES=domon-comfyui`, `COMFYUI_OAUTH_CALLBACKS` | `https://staging-comfyui.aiapp.run/auth/callback` |
 

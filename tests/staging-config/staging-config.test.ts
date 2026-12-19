@@ -679,7 +679,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
             APP_SSO_ENABLED: '1',
             STORE_OAUTH_CLIENT_SOURCES: 'domon-store',
             STORE_OAUTH_CALLBACKS: 'https://staging-store.aiapp.run/auth/callback',
-            DSH_OAUTH_CLIENT_SOURCES: 'domon-dsh',
+            DSH_OAUTH_CLIENT_SOURCES: 'domon-dsh,aiapp-dsh',
             DSH_OAUTH_CALLBACKS:
               'https://staging-dsh.aiapp.run/auth/callback,https://staging-domon.aiapp.run/auth/callback',
             GITCELL_OAUTH_CLIENT_SOURCES: 'domon-git',
@@ -1063,7 +1063,7 @@ test.describe('staging-config: 6-repo unified staging topology contract', () => 
           PUBLIC_BASE_URL: 'http://127.0.0.1:19740',
           APP_SSO_ENABLED: '1',
           STORE_OAUTH_CLIENT_SOURCES: 'domon-store',
-          DSH_OAUTH_CLIENT_SOURCES: 'domon-dsh',
+          DSH_OAUTH_CLIENT_SOURCES: 'domon-dsh,aiapp-dsh',
           GITCELL_OAUTH_CLIENT_SOURCES: '',
           COMFYUI_OAUTH_CLIENT_SOURCES: '',
         },
