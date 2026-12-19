@@ -776,3 +776,37 @@ test('P2-07b: handleHostedServiceDispatchRequest fails closed with 504 when load
   assert.equal(res.status, 504);
   assert.equal(loaderInvoked, false);
 });
+
+test('Wave 17: createR2ArtifactFace.loadArtifact refuses corrupted blobs and capability bridge rejects invalid UTF-8', async () => {
+  const r2 = createR2Bucket();
+  const valid = r2.putCode('export default {}');
+  // Tamper the stored blob under the same SHA-256 key
+  const tamperedR2 = {
+    async get(key) {
+      if (key === r2ArtifactKey(valid.digest)) {
+        const badBytes = new TextEncoder().encode('tampered-payload');
+        return {
+          async arrayBuffer() {
+            return badBytes.buffer.slice(badBytes.byteOffset, badBytes.byteOffset + badBytes.byteLength);
+          },
+        };
+      }
+      return null;
+    },
+  };
+  const artifacts = createR2ArtifactFace(tamperedR2);
+  assert.equal(await artifacts.loadArtifact(valid.digest), null);
+
+  const bridge = createAppScopedCapabilityBridge({
+    appId: 'app-utf8',
+    store: new InMemoryAppScopedKvStore(),
+  });
+  const badUtf8Res = await bridge.fetch(
+    new Request('https://bridge.internal/kv/k1', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: new Uint8Array([0xff, 0xfe]),
+    }),
+  );
+  assert.equal(badUtf8Res.status, 400);
+});

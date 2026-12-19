@@ -83,7 +83,9 @@ export function createR2ArtifactFace(
       try {
         const object = await bucket.get(key);
         if (object === null) return null;
-        return new Uint8Array(await object.arrayBuffer());
+        const bytes = new Uint8Array(await object.arrayBuffer());
+        const actualDigest = `sha256:${await sha256Hex(bytes)}`;
+        return actualDigest === digest ? bytes : null;
       } catch {
         return null;
       }
