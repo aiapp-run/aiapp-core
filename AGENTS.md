@@ -27,7 +27,7 @@
 ## Repository Boundaries (`aiapp-core`)
 
 - `aiapp-core` is the composable-app kernel (plugin contracts, static assembly, release catalog, host dispatch runtime). Keep app-specific business logic out of core.
-- Never read or write sibling personal upstream repos (`cf-gitea`, `ComfyUI_frontend`) or frozen `laimon-comfy` at runtime or in tests.
+- Never depend on frozen `laimon-comfy` or external upstream `cf-gitea` at runtime or in tests (read-only reference during development is permitted); do not mutate `laimon-comfy` or `cf-gitea`.
 - Never push to remote unless explicitly requested by the user.
 
 ## Local Engineering Skills (`.agents/skills/`)
