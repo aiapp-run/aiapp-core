@@ -1149,18 +1149,41 @@ export async function handleHostedServiceDispatchRequest(
   const maxBytes = input.maxResponseBytes ?? DEFAULT_SERVICE_MAX_RESPONSE_BYTES;
   const deadlineAtMs = Date.now() + timeoutMs;
 
+  const raceWithDeadline = async <T>(work: Promise<T> | T): Promise<T> => {
+    const remainingMs = deadlineAtMs - Date.now();
+    if (remainingMs <= 0) {
+      throw new Error('service dispatch timeout');
+    }
+    let handle: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        Promise.resolve(work),
+        new Promise<never>((_, reject) => {
+          handle = setTimeout(() => reject(new Error('service dispatch timeout')), remainingMs);
+        }),
+      ]);
+    } finally {
+      if (handle !== undefined) clearTimeout(handle);
+    }
+  };
+
   const statefulWorker = input.resolveStatefulWorker?.(serviceRef.providerAppId) ?? null;
   if (statefulWorker !== null) {
     let managedStateful: HostedManagedServiceResolution | null = null;
     if (typeof input.catalog.resolveManagedService === 'function') {
       try {
-        managedStateful = await input.catalog.resolveManagedService({
-          providerAppId: serviceRef.providerAppId,
-          environment: resolution.environment,
-          exportName: serviceRef.exportName,
-          interfaceVersion: serviceRef.interfaceVersion,
-        });
-      } catch {
+        managedStateful = await raceWithDeadline(
+          input.catalog.resolveManagedService({
+            providerAppId: serviceRef.providerAppId,
+            environment: resolution.environment,
+            exportName: serviceRef.exportName,
+            interfaceVersion: serviceRef.interfaceVersion,
+          }),
+        );
+      } catch (err) {
+        if (err instanceof Error && err.message === 'service dispatch timeout') {
+          return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
+        }
         return constantTextResponse(503, 'aiapp-core: service dispatch unavailable\n', attributionHeaders);
       }
       if (managedStateful.status === 'revoked') {
@@ -1229,18 +1252,10 @@ export async function handleHostedServiceDispatchRequest(
     });
 
     let swRes: Response;
-    let swTimeoutHandle: ReturnType<typeof setTimeout> | undefined;
     try {
-      swRes = await Promise.race([
-        statefulWorker.fetch(swRequest),
-        new Promise<never>((_, reject) => {
-          swTimeoutHandle = setTimeout(() => reject(new Error('service dispatch timeout')), timeoutMs);
-        }),
-      ]);
+      swRes = await raceWithDeadline(statefulWorker.fetch(swRequest));
     } catch {
       return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
-    } finally {
-      if (swTimeoutHandle !== undefined) clearTimeout(swTimeoutHandle);
     }
 
     const bodyResult = await readBoundedResponseWithDeadline(swRes, maxBytes, deadlineAtMs);
@@ -1283,13 +1298,18 @@ export async function handleHostedServiceDispatchRequest(
 
   let managed: HostedManagedServiceResolution;
   try {
-    managed = await input.catalog.resolveManagedService({
-      providerAppId: serviceRef.providerAppId,
-      environment: resolution.environment,
-      exportName: serviceRef.exportName,
-      interfaceVersion: serviceRef.interfaceVersion,
-    });
-  } catch {
+    managed = await raceWithDeadline(
+      input.catalog.resolveManagedService({
+        providerAppId: serviceRef.providerAppId,
+        environment: resolution.environment,
+        exportName: serviceRef.exportName,
+        interfaceVersion: serviceRef.interfaceVersion,
+      }),
+    );
+  } catch (err) {
+    if (err instanceof Error && err.message === 'service dispatch timeout') {
+      return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
+    }
     return constantTextResponse(503, 'aiapp-core: service dispatch unavailable\n', attributionHeaders);
   }
   if (managed.status === 'revoked') {
@@ -1377,7 +1397,12 @@ export async function handleHostedServiceDispatchRequest(
     appId: managed.providerAppId,
     hasAppData: appDataBinding !== undefined,
   });
-  const stub = await input.loader.get(cacheKey, async () => workerConfig);
+  let stub: Awaited<ReturnType<HostedLoaderBinding['get']>>;
+  try {
+    stub = await raceWithDeadline(input.loader.get(cacheKey, async () => workerConfig));
+  } catch {
+    return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
+  }
   const isolateRequest = new Request(`https://isolate.internal/service/${encodeURIComponent(serviceRef.exportName)}`, {
     method: 'POST',
     headers: {
@@ -1390,18 +1415,10 @@ export async function handleHostedServiceDispatchRequest(
   });
 
   let isolateRes: Response;
-  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
   try {
-    isolateRes = await Promise.race([
-      stub.getEntrypoint().fetch(isolateRequest),
-      new Promise<never>((_, reject) => {
-        timeoutHandle = setTimeout(() => reject(new Error('service dispatch timeout')), Math.max(1, deadlineAtMs - Date.now()));
-      }),
-    ]);
+    isolateRes = await raceWithDeadline(stub.getEntrypoint().fetch(isolateRequest));
   } catch {
     return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
-  } finally {
-    if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
   }
 
   const bodyResult = await readBoundedResponseWithDeadline(isolateRes, maxBytes, deadlineAtMs);

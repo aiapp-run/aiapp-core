@@ -662,3 +662,62 @@ test('handleHostedServiceDispatchRequest routes stateful-worker by exportName wh
   assert.equal(capturedIsolateBody?.service?.exportName, 'comfyui-l3');
   assert.deepEqual(capturedIsolateBody?.context?.grantedScopes, ['comfyui-l3:read', 'comfyui-l3:write']);
 });
+
+test('P2-07: handleHostedServiceDispatchRequest fails closed with 504 before invoking loader/fetch when catalog resolution exceeds deadline', async () => {
+  let loaderInvoked = false;
+  let swInvoked = false;
+  const res = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.aiapp.run/service/slow',
+    alias: 'slow',
+    bodyText: JSON.stringify({ op: 'ping' }),
+    timeoutMs: 15,
+    catalog: {
+      resolveEntry: () => ({
+        status: 'ok',
+        appId: 'caller-app',
+        environment: 'local',
+        releaseId: 'rel-1',
+        canonicalOrigin: 'https://caller.aiapp.run',
+        publicOrigins: ['https://caller.aiapp.run'],
+        hostDepsRevoked: false,
+        artifacts: [],
+        serviceRefs: [
+          {
+            alias: 'slow',
+            providerAppId: 'provider-app',
+            exportName: 'slow-svc',
+            interfaceVersion: 1,
+          },
+        ],
+      }),
+      async resolveManagedService() {
+        await new Promise((r) => setTimeout(r, 40));
+        return {
+          status: 'ok',
+          providerAppId: 'provider-app',
+          releaseId: 'rel-svc-1',
+          hostModuleDigest: `sha256:${'a'.repeat(64)}`,
+          devOnly: false,
+        };
+      },
+    },
+    artifacts: { async loadArtifact() { return null; } },
+    loader: {
+      async get() {
+        loaderInvoked = true;
+        throw new Error('should not be called');
+      },
+    },
+    resolveStatefulWorker: () => ({
+      async fetch() {
+        swInvoked = true;
+        return new Response('should not be called');
+      },
+    }),
+    verifiedUser: { id: 'u1', scopes: [] },
+  });
+  assert.equal(res.status, 504);
+  assert.equal(loaderInvoked, false);
+  assert.equal(swInvoked, false);
+});
