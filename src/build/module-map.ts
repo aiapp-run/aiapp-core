@@ -244,6 +244,9 @@ const WORKERD_LEGACY_WRAPPER_SOURCE = `export default {
       }
       return false;
     };
+    if (input && typeof input === 'object' && hasUnsafeJson(input)) {
+      return Response.json({ error: 'invalid JSON body' }, { status: 400 });
+    }
     const rawContext = req.headers.get('x-aiapp-internal-context');
     let trustedContext = null;
     if (rawContext) {
@@ -315,6 +318,9 @@ export default {
       }
       return false;
     };
+    if (input && typeof input === 'object' && hasUnsafeJson(input)) {
+      return Response.json({ error: 'invalid JSON body' }, { status: 400 });
+    }
     const rawContext = req.headers.get('x-aiapp-internal-context');
     let trustedContext = null;
     if (rawContext) {

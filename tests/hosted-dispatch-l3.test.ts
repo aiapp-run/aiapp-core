@@ -446,6 +446,16 @@ test('hosted worker dispatches a release-pinned host module through env.LOADER i
 
     const staticResponse = await requestHosted(stack.miniflare, 'demo.aiapp.run', '/');
     expect(staticResponse.status).toBe(200);
+
+    const protoResponse = await requestHosted(stack.miniflare, 'demo.aiapp.run', '/host', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...dispatchDocument(host.digest),
+        input: JSON.parse('{"__proto__":{"polluted":true}}') as unknown,
+      }),
+    });
+    expect(protoResponse.status).toBe(400);
   } finally {
     await stack?.miniflare.dispose();
     rmSync(root, { recursive: true, force: true });
