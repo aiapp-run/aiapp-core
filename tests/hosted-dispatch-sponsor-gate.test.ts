@@ -882,3 +882,56 @@ test('hosted-dispatch persists failed releaseHostingBudget and reconciles it on 
   assert.deepEqual(rec, { processed: 1, resolved: 1, retained: 0 });
   assert.equal((await pendingStore.listDue(10)).length, 0);
 });
+
+test('createStoreHostedSponsorGate enforces redirect:manual and refuses 302/opaqueredirect fail-closed with body cancel', async () => {
+  const seenRedirects: Array<string | undefined> = [];
+  let cancelCount = 0;
+  let nextMode: '302' | 'opaque' = '302';
+
+  const gate = createStoreHostedSponsorGate({
+    origin: 'https://store.example.test',
+    serviceToken: 'svc-secret-tok',
+    fetchImpl: async (_input, init) => {
+      seenRedirects.push(init?.redirect);
+      const body = new ReadableStream({
+        cancel() {
+          cancelCount += 1;
+        },
+      });
+      if (nextMode === 'opaque') {
+        return {
+          type: 'opaqueredirect',
+          status: 0,
+          ok: false,
+          body,
+        } as unknown as Response;
+      }
+      return new Response(body, {
+        status: 302,
+        headers: { location: 'https://evil.example.test/steal' },
+      });
+    },
+  });
+
+  const poolRes = await gate.checkSponsorPool('app-1');
+  assert.deepEqual(poolRes, { allowed: false, balanceMilliCredits: 0, unavailable: true });
+
+  const reserveRes = await gate.reserveHostingBudget!({ appId: 'app-1', operationId: 'op-1', maxMilliCredits: 100 });
+  assert.deepEqual(reserveRes, { ok: false, status: 503, error: 'sponsor_meter_unavailable' });
+
+  nextMode = 'opaque';
+  const releaseRes = await gate.releaseHostingBudget!({ appId: 'app-1', operationId: 'op-1' });
+  assert.deepEqual(releaseRes, { ok: false, status: 503, error: 'hosted_release_redirect_refused' });
+
+  const chargeRes = await gate.recordHostingUsage({
+    appId: 'app-1',
+    eventId: 'evt-1',
+    requests: 1,
+    computeMs: 0,
+    egressBytes: 0,
+  });
+  assert.deepEqual(chargeRes, { ok: false, status: 503, error: 'sponsor_meter_unavailable' });
+
+  assert.deepEqual(seenRedirects, ['manual', 'manual', 'manual', 'manual']);
+  assert.equal(cancelCount, 4);
+});

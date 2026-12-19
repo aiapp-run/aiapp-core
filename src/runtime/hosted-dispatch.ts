@@ -157,13 +157,14 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
       try {
         const res = await fetchFn(`${baseOrigin}/api/hosted-apps/hosting-gate/${encodeURIComponent(appId)}`, {
           method: 'GET',
+          redirect: 'manual',
           headers: {
             accept: 'application/json',
             'x-aiapp-billing-service-token': options.serviceToken,
           },
           signal: controller.signal,
         });
-        if (!res.ok) {
+        if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400) || !res.ok) {
           await res.body?.cancel().catch(() => {});
           return { allowed: false, balanceMilliCredits: 0, unavailable: true };
         }
@@ -194,6 +195,7 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           `${baseOrigin}/api/hosted-apps/hosting-gate/${encodeURIComponent(input.appId)}/reserve`,
           {
             method: 'POST',
+            redirect: 'manual',
             headers: {
               'content-type': 'application/json',
               accept: 'application/json',
@@ -206,6 +208,10 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
             signal: controller.signal,
           },
         );
+        if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+          await res.body?.cancel().catch(() => {});
+          return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
+        }
         if (!res.ok) {
           await res.body?.cancel().catch(() => {});
           if (res.status === 402) {
@@ -239,6 +245,7 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           `${baseOrigin}/api/hosted-apps/hosting-gate/${encodeURIComponent(input.appId)}/release`,
           {
             method: 'POST',
+            redirect: 'manual',
             headers: {
               'content-type': 'application/json',
               accept: 'application/json',
@@ -249,6 +256,9 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           },
         );
         await res.body?.cancel().catch(() => {});
+        if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+          return { ok: false as const, status: 503, error: 'hosted_release_redirect_refused' };
+        }
         if (!res.ok) {
           return {
             ok: false as const,
@@ -291,6 +301,7 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
       try {
         const res = await fetchFn(`${baseOrigin}/api/hosted-apps/meter/charge`, {
           method: 'POST',
+          redirect: 'manual',
           headers: {
             'content-type': 'application/json',
             accept: 'application/json',
@@ -304,6 +315,10 @@ export function createStoreHostedSponsorGate(options: StoreHostedSponsorGateOpti
           }),
           signal: controller.signal,
         });
+        if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+          await res.body?.cancel().catch(() => {});
+          return { ok: false, status: 503, error: 'sponsor_meter_unavailable' };
+        }
         if (!res.ok) {
           await res.body?.cancel().catch(() => {});
           if (res.status === 402) {
