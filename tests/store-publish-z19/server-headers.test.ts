@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -169,6 +170,32 @@ test('every store-publish HTTP response carries the standard security headers', 
     expect(badQuery.status).toBe(400);
     expectSecurityHeaders('400 status query', badQuery.headers);
     await badQuery.text();
+
+    const unsafeLengthRes = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const target = new URL(`${base}/store-publish/1/publish`);
+      const req = httpRequest(
+        {
+          hostname: target.hostname,
+          port: target.port,
+          path: target.pathname,
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'content-length': '9007199254740993',
+            ...auth,
+          },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+        },
+      );
+      req.on('error', reject);
+      req.end('{}');
+    });
+    expect(unsafeLengthRes.status).toBe(400);
+    expect(JSON.parse(unsafeLengthRes.body)).toMatchObject({ error: 'invalid-request' });
 
     await store.close();
     server = null;

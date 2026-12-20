@@ -5,10 +5,19 @@ import {
   type SqliteAppKvStore,
 } from './sqlite-store.js';
 
-function jsonResponse(status: number, body: Record<string, unknown>): Response {
+function jsonResponse(
+  status: number,
+  body: Record<string, unknown>,
+  extraHeaders: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8' },
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...extraHeaders,
+    },
   });
 }
 
@@ -63,7 +72,7 @@ export function createScopedStorageHandler(
       return jsonResponse(404, { ok: false, error: 'not_found' });
     }
     if (req.method.toUpperCase() !== 'POST') {
-      return jsonResponse(405, { ok: false, error: 'method_not_allowed' });
+      return jsonResponse(405, { ok: false, error: 'method_not_allowed' }, { allow: 'POST' });
     }
 
     try {

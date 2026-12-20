@@ -732,17 +732,20 @@ class PayloadTooLargeError extends Error {
 
 async function readRequestBody(req: IncomingMessage, maxBytes: number): Promise<string> {
   const contentLengthHeader = req.headers['content-length'];
+  if (Array.isArray(contentLengthHeader)) {
+    throw new Error('invalid Content-Length header');
+  }
   if (typeof contentLengthHeader === 'string' && contentLengthHeader.trim().length > 0) {
     const trimmedLength = contentLengthHeader.trim();
     if (!/^\d+$/.test(trimmedLength)) {
       throw new Error('invalid Content-Length header');
     }
     const declared = Number(trimmedLength);
-    if (declared > maxBytes) {
-      throw new PayloadTooLargeError();
-    }
     if (!Number.isSafeInteger(declared)) {
       throw new Error('invalid Content-Length header');
+    }
+    if (declared > maxBytes) {
+      throw new PayloadTooLargeError();
     }
   }
 
