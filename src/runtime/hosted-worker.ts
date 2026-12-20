@@ -232,13 +232,18 @@ function emptySecurityResponse(status: number): Response {
   });
 }
 
-function errorSecurityResponse(status: number, message: string): Response {
+function errorSecurityResponse(
+  status: number,
+  message: string,
+  extra: Record<string, string> = {},
+): Response {
   const body = new TextEncoder().encode(message);
   return new Response(body, {
     status,
     headers: securityHeaders({
       'content-type': 'text/plain; charset=utf-8',
       'content-length': String(body.byteLength),
+      ...extra,
     }),
   });
 }
@@ -270,9 +275,12 @@ async function readBoundedDispatchBody(request: Request): Promise<string> {
   if (declared !== null) {
     const trimmed = declared.trim();
     if (!DECLARED_CONTENT_LENGTH_RE.test(trimmed)) {
+      await request.body?.cancel().catch(() => {});
       throw new Error('invalid content-length header');
     }
-    if (Number(trimmed) > MAX_DISPATCH_BODY_BYTES) {
+    const declaredBytes = Number(trimmed);
+    if (!Number.isSafeInteger(declaredBytes) || declaredBytes > MAX_DISPATCH_BODY_BYTES) {
+      await request.body?.cancel().catch(() => {});
       throw new DispatchBodyTooLargeError();
     }
   }
@@ -281,22 +289,26 @@ async function readBoundedDispatchBody(request: Request): Promise<string> {
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let total = 0;
   let text = '';
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_DISPATCH_BODY_BYTES) {
-      await reader.cancel().catch(() => {});
-      throw new DispatchBodyTooLargeError();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_DISPATCH_BODY_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new DispatchBodyTooLargeError();
+      }
+      try {
+        text += decoder.decode(value, { stream: true });
+      } catch (error) {
+        await reader.cancel().catch(() => {});
+        throw error;
+      }
     }
-    try {
-      text += decoder.decode(value, { stream: true });
-    } catch (error) {
-      await reader.cancel().catch(() => {});
-      throw error;
-    }
+    return text + decoder.decode();
+  } finally {
+    reader.releaseLock();
   }
-  return text + decoder.decode();
 }
 
 function framePolicyFromBindings(bindings: HostedWorkerBindings): FrameEmbeddingPolicy {
@@ -442,12 +454,10 @@ export function createHostedWorkerHandler(options: HostedWorkerHandlerOptions = 
       if (pathname === '/_aiapp/health') {
         const method = request.method.toUpperCase();
         if (method !== 'GET' && method !== 'HEAD') {
-          return errorSecurityResponse(405, 'aiapp-core: method not allowed\n');
+          return errorSecurityResponse(405, 'aiapp-core: method not allowed\n', { allow: 'GET, HEAD' });
         }
-        const headers = new Headers({
+        const headers = securityHeaders({
           'content-type': 'application/json; charset=utf-8',
-          'cache-control': 'no-store',
-          'x-content-type-options': 'nosniff',
         });
         return new Response(
           method === 'HEAD'

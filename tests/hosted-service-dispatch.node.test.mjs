@@ -809,4 +809,114 @@ test('Wave 17: createR2ArtifactFace.loadArtifact refuses corrupted blobs and cap
     }),
   );
   assert.equal(badUtf8Res.status, 400);
+
+  const kv405 = await bridge.fetch(new Request('https://bridge.internal/kv', { method: 'POST' }));
+  assert.equal(kv405.status, 405);
+  assert.equal(kv405.headers.get('allow'), 'GET');
+
+  const kvKey405 = await bridge.fetch(new Request('https://bridge.internal/kv/k1', { method: 'POST' }));
+  assert.equal(kvKey405.status, 405);
+  assert.equal(kvKey405.headers.get('allow'), 'GET, PUT, DELETE');
+});
+
+test('POST /service/<alias> rejects 302/opaqueredirect from stateful-worker or isolate with 502 and redirect:manual', async () => {
+  const providerBytes = new TextEncoder().encode('export default { async fetch() { return Response.json({ ok: true }); } };');
+  const providerDigest = `sha256:${createHash('sha256').update(providerBytes).digest('hex')}`;
+  const catalog = {
+    resolveEntry: () => ({
+      status: 'ok',
+      appId: 'caller-app',
+      environment: 'local',
+      releaseId: 'rel-1',
+      canonicalOrigin: 'https://caller.aiapp.run',
+      publicOrigins: ['https://caller.aiapp.run'],
+      hostDepsRevoked: false,
+      artifacts: [],
+      serviceRefs: [
+        {
+          alias: 'redir-svc',
+          providerAppId: 'app-redir',
+          exportName: 'redir',
+          interfaceVersion: 1,
+        },
+      ],
+    }),
+    async resolveManagedService() {
+      return {
+        status: 'ok',
+        providerAppId: 'app-redir',
+        releaseId: `sha256:${'c'.repeat(64)}`,
+        hostModuleDigest: providerDigest,
+        devOnly: false,
+      };
+    },
+  };
+  const artifacts = {
+    async loadArtifact() {
+      return providerBytes;
+    },
+  };
+
+  const seenRedirects = [];
+  let cancelled = 0;
+  let nextMode = '302';
+  const res302 = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.aiapp.run/service/redir-svc',
+    alias: 'redir-svc',
+    bodyText: JSON.stringify({ input: {} }),
+    catalog,
+    artifacts,
+    loader: {
+      async get(_key, factory) {
+        await factory({});
+        return {
+          getEntrypoint() {
+            return {
+              async fetch(req) {
+                seenRedirects.push(req.redirect);
+                const body = new ReadableStream({
+                  cancel() {
+                    cancelled += 1;
+                  },
+                });
+                if (nextMode === 'opaque') {
+                  return { type: 'opaqueredirect', status: 0, ok: false, body };
+                }
+                return new Response(body, { status: 302, headers: { location: 'https://evil.example.test' } });
+              },
+            };
+          },
+        };
+      },
+    },
+    verifiedUser: { id: 'u1', scopes: [] },
+  });
+  assert.equal(res302.status, 502);
+
+  nextMode = 'opaque';
+  const resOpaque = await handleHostedServiceDispatchRequest({
+    method: 'POST',
+    url: 'https://caller.aiapp.run/service/redir-svc',
+    alias: 'redir-svc',
+    bodyText: JSON.stringify({ input: {} }),
+    catalog,
+    artifacts,
+    loader: null,
+    resolveStatefulWorker: () => ({
+      async fetch(req) {
+        seenRedirects.push(req.redirect);
+        const body = new ReadableStream({
+          cancel() {
+            cancelled += 1;
+          },
+        });
+        return { type: 'opaqueredirect', status: 0, ok: false, body };
+      },
+    }),
+    verifiedUser: { id: 'u1', scopes: [] },
+  });
+  assert.equal(resOpaque.status, 502);
+  assert.deepEqual(seenRedirects, ['manual', 'manual']);
+  assert.equal(cancelled, 2);
 });

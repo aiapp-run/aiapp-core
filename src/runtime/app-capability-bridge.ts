@@ -177,13 +177,18 @@ export interface AppScopedCapabilityBridge {
   fetch(request: Request): Promise<Response>;
 }
 
-function jsonResponse(status: number, payload: unknown): Response {
+function jsonResponse(
+  status: number,
+  payload: unknown,
+  extra: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       ...BASELINE_SECURITY_HEADERS,
       'cache-control': 'no-store',
       'content-type': 'application/json',
+      ...extra,
     },
   });
 }
@@ -227,7 +232,10 @@ export function createAppScopedCapabilityBridge(options: {
   const fetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const method = request.method.toUpperCase();
-    if (url.pathname === '/kv' && method === 'GET') {
+    if (url.pathname === '/kv') {
+      if (method !== 'GET') {
+        return jsonResponse(405, { error: 'method_not_allowed' }, { allow: 'GET' });
+      }
       const prefix = url.searchParams.get('prefix') ?? undefined;
       try {
         return jsonResponse(200, { appId: scopedAppId, keys: await list(prefix) });
@@ -269,7 +277,7 @@ export function createAppScopedCapabilityBridge(options: {
         const deleted = await del(decodedKey);
         return jsonResponse(200, { ok: true, deleted });
       }
-      return jsonResponse(405, { error: 'method_not_allowed' });
+      return jsonResponse(405, { error: 'method_not_allowed' }, { allow: 'GET, PUT, DELETE' });
     }
     return jsonResponse(404, { error: 'not_found' });
   };

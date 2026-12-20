@@ -345,6 +345,17 @@ export function createPluginIsolateDispatcher(
               signal: controller.signal,
             }),
           );
+          if (
+            response.type === 'opaqueredirect' ||
+            (response.status >= 300 && response.status < 400) ||
+            response.status < 200 ||
+            response.status > 599
+          ) {
+            await response.body?.cancel().catch(() => {});
+            throw new IsolateResponseBoundaryError(
+              'aiapp-core: isolate returned disallowed redirect or invalid HTTP status',
+            );
+          }
           const body = await readBoundedIsolateResponseText(response, maxResponseBytes);
           return { status: response.status, body };
         })();

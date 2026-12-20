@@ -935,3 +935,118 @@ test('createStoreHostedSponsorGate enforces redirect:manual and refuses 302/opaq
   assert.deepEqual(seenRedirects, ['manual', 'manual', 'manual', 'manual']);
   assert.equal(cancelCount, 4);
 });
+
+test('createHostedWorkerHandler /_aiapp/health emits Allow on 405 and baseline security headers on 200; isolate 302/opaqueredirect releases sponsor budget', async () => {
+  const handler = createHostedWorkerHandler();
+  const db = {
+    prepare() {
+      return {
+        bind() { return this; },
+        async first() { return null; },
+        async all() { return { results: [] }; },
+        async run() { return { success: true }; },
+      };
+    },
+    async batch() { return []; },
+    async exec() { return { count: 0, duration: 0 }; },
+  };
+  const r2 = {
+    async get() { return null; },
+    async put() {},
+    async head() { return null; },
+    async delete() {},
+    async list() { return { objects: [], truncated: false }; },
+  };
+
+  const healthGet = await handler(
+    new Request('https://core.aiapp.run/_aiapp/health', { method: 'GET' }),
+    { CATALOG_DB: db, ARTIFACTS_BUCKET: r2 },
+  );
+  assert.equal(healthGet.status, 200);
+  assert.equal(healthGet.headers.get('x-frame-options'), 'DENY');
+  assert.equal(healthGet.headers.get('referrer-policy'), 'no-referrer');
+
+  const health405 = await handler(
+    new Request('https://core.aiapp.run/_aiapp/health', { method: 'POST' }),
+    { CATALOG_DB: db, ARTIFACTS_BUCKET: r2 },
+  );
+  assert.equal(health405.status, 405);
+  assert.equal(health405.headers.get('allow'), 'GET, HEAD');
+  assert.equal(health405.headers.get('x-content-type-options'), 'nosniff');
+
+  let released = 0;
+  let cancelled = 0;
+  let nextMode: '302' | 'opaque' = '302';
+  const catalog: HostedCatalogFace = {
+    async resolveEntry() {
+      return {
+        status: 'ok',
+        appId: PLUGIN_ID,
+        environment: 'production',
+        releaseId: RELEASE_DIGEST,
+        canonicalOrigin: 'https://sponsored.example.test',
+        publicOrigins: ['https://sponsored.example.test'],
+        hostDepsRevoked: false,
+        artifacts: [{ role: 'host-module', path: '/host.js', digest: MODULE_DIGEST, mediaType: 'text/javascript', byteSize: MODULE_BYTES.byteLength }],
+      };
+    },
+  };
+  const artifacts: HostedArtifactFace = {
+    async loadArtifact() {
+      return MODULE_BYTES;
+    },
+  };
+  const loader: HostedLoaderBinding = {
+    async get(_key, factory) {
+      await factory({});
+      return {
+        getEntrypoint() {
+          return {
+            async fetch() {
+              const body = new ReadableStream({
+                cancel() {
+                  cancelled += 1;
+                },
+              });
+              if (nextMode === 'opaque') {
+                return { type: 'opaqueredirect', status: 0, ok: false, body } as unknown as Response;
+              }
+              return new Response(body, { status: 302, headers: { location: 'https://evil.example.test' } });
+            },
+          };
+        },
+      };
+    },
+  };
+  const sponsorGate: HostedSponsorGate = {
+    async checkSponsorPool() {
+      return { allowed: true, balanceMilliCredits: 1000 };
+    },
+    async reserveHostingBudget() {
+      return { ok: true, reservedMilliCredits: 10 };
+    },
+    async releaseHostingBudget() {
+      released += 1;
+      return { ok: true };
+    },
+    async recordHostingUsage() {
+      throw new Error('recordHostingUsage must not be called on rejected isolate redirect');
+    },
+  };
+
+  for (const mode of ['302', 'opaque'] as const) {
+    nextMode = mode;
+    const outcome = await handleHostedDispatchRequest({
+      method: 'POST',
+      url: 'https://sponsored.example.test/host',
+      bodyText: VALID_BODY,
+      catalog,
+      artifacts,
+      loader,
+      sponsorGate,
+    });
+    assert.equal(outcome.status, 503);
+  }
+  assert.equal(released, 2);
+  assert.equal(cancelled, 2);
+});

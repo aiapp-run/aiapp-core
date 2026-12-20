@@ -616,6 +616,15 @@ function dispatchedResponse(status: number, bodyText: string, releaseId: string)
   };
 }
 
+function isDisallowedServiceResponseStatus(res: Response): boolean {
+  return (
+    res.type === 'opaqueredirect' ||
+    (res.status >= 300 && res.status < 400) ||
+    res.status < 200 ||
+    res.status > 599
+  );
+}
+
 function methodNotAllowedResponse(): HostedResponse {
   const body = textBody(JSON.stringify({ error: 'method-not-allowed', message: 'POST required' }));
   return {
@@ -1264,6 +1273,7 @@ export async function handleHostedServiceDispatchRequest(
       method: 'POST',
       headers: swHeaders,
       body: JSON.stringify(envelope),
+      redirect: 'manual',
     });
 
     let swRes: Response;
@@ -1271,6 +1281,11 @@ export async function handleHostedServiceDispatchRequest(
       swRes = await raceWithDeadline(statefulWorker.fetch(swRequest));
     } catch {
       return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
+    }
+
+    if (isDisallowedServiceResponseStatus(swRes)) {
+      await swRes.body?.cancel().catch(() => {});
+      return constantTextResponse(502, 'aiapp-core: service dispatch error\n', attributionHeaders);
     }
 
     const bodyResult = await readBoundedResponseWithDeadline(swRes, maxBytes, deadlineAtMs);
@@ -1435,6 +1450,7 @@ export async function handleHostedServiceDispatchRequest(
       'x-aiapp-billing-payer': billingPayer,
     },
     body: JSON.stringify(envelope),
+    redirect: 'manual',
   });
 
   let isolateRes: Response;
@@ -1442,6 +1458,11 @@ export async function handleHostedServiceDispatchRequest(
     isolateRes = await raceWithDeadline(stub.getEntrypoint().fetch(isolateRequest));
   } catch {
     return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
+  }
+
+  if (isDisallowedServiceResponseStatus(isolateRes)) {
+    await isolateRes.body?.cancel().catch(() => {});
+    return constantTextResponse(502, 'aiapp-core: service dispatch error\n', attributionHeaders);
   }
 
   const bodyResult = await readBoundedResponseWithDeadline(isolateRes, maxBytes, deadlineAtMs);
