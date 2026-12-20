@@ -1,4 +1,5 @@
 import { ContractError } from './errors.js';
+import { parseSafeJson } from './safe-json.js';
 import { expectKnownFields, expectObject, fmt } from './validate.js';
 
 export const BILLING_HOST_PATHS = {
@@ -386,7 +387,9 @@ export function createFailClosedBillingHost(): BillingHostContract {
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 function cancelBody(res: Response): void {
@@ -433,14 +436,19 @@ async function readBoundedJsonRecord(res: Response): Promise<Record<string, unkn
       reader.releaseLock();
     }
   } else {
-    text = await res.text();
-    if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength > MAX_RESPONSE_BYTES) {
+      return null;
+    }
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+    } catch {
       return null;
     }
   }
   if (text.trim().length === 0) return null;
   try {
-    const parsed: unknown = JSON.parse(text);
+    const parsed: unknown = parseSafeJson(text);
     return isPlainRecord(parsed) ? parsed : null;
   } catch {
     return null;

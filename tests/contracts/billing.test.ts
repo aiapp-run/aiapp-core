@@ -475,3 +475,39 @@ test('createBudgetedBillingHost prevents concurrent TOCTOU overrun and rolls bac
   });
   assert.equal(recoveredReserve.ok, true);
 });
+
+test('createHttpBillingHostClient fails closed on prototype-polluted JSON and invalid UTF-8', async () => {
+  const pollutedClient = createHttpBillingHostClient({
+    async fetch() {
+      return new Response(
+        '{"mode":"metered","availableMilliCredits":500,"reservedMilliCredits":0,"__proto__":{"polluted":true}}',
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    },
+  });
+  assert.deepEqual(await pollutedClient.getBalance({ userId: 'u1', appId: 'app1' }), {
+    mode: 'metered',
+    availableMilliCredits: 0,
+    reservedMilliCredits: 0,
+    topupUrl: null,
+  });
+
+  const invalidUtf8Client = createHttpBillingHostClient({
+    async fetch() {
+      return new Response(new Uint8Array([0xff, 0xfe, 0x7b, 0x7d]), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  assert.deepEqual(
+    await invalidUtf8Client.reserve({
+      userId: 'u1',
+      appId: 'app1',
+      operationId: 'op_utf8',
+      maxMilliCredits: 100,
+      reason: 'utf8 check',
+    }),
+    { ok: false, status: 503, code: 'billing_unavailable' },
+  );
+});
