@@ -53,11 +53,15 @@ const CORE_PLAYWRIGHT_SUITES = [
 ];
 
 const ADDITIONAL_NODE_TEST_SUITES = [
+  'scripts/setup-deploy.test.mjs',
   'scripts/staging-release-readiness.test.mjs',
   'scripts/staging-smoke-check.test.mjs',
   'tests/architecture-ratchet.node.test.mjs',
+  'tests/contracts/billing.node.test.ts',
   'tests/contracts-build-wave2.node.test.ts',
   'tests/control-entry-admin.node.test.ts',
+  'tests/hosted-dispatch-sponsor-gate.node.test.ts',
+  'tests/hosted-service-dispatch.node.test.mjs',
   'tests/kernel-admin-digest-boundary.node.test.ts',
   'tests/launcher-boundaries.node.test.ts',
   'tests/official-web-offline-r12/offline-safety-config.node.test.ts',
@@ -65,6 +69,7 @@ const ADDITIONAL_NODE_TEST_SUITES = [
   'tests/source-hygiene/source-hygiene.test.mjs',
   'tests/staging-smoke-etag.node.test.ts',
   'tests/tauri-brand-profile.test.mjs',
+  'tests/tauri-device-capabilities.node.test.ts',
   'tests/write-core-contract-ready.test.mjs',
 ];
 

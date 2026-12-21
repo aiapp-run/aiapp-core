@@ -85,9 +85,21 @@ test('planWorkerDeploy plans all 8 worker repos for staging and production', () 
     env: 'production',
     preset: 'official',
   });
+  assert.equal(dshProd.vars.DSH_SSO_VERIFY_URL, 'https://auth.domon.ai/api/auth/get-session');
+  assert.equal(
+    dshProd.buildAndDeploySteps[0],
+    'pnpm exec wrangler deploy --config wrangler.jsonc --env production',
+  );
+
+  const dshCustomIssuer = planWorkerDeploy({
+    workerDir: ALL_WORKER_DIRS.find((w) => w.id === 'dsh').dir,
+    env: 'production',
+    preset: 'official',
+    authIssuer: 'https://auth-custom.domon.ai',
+  });
   assert.ok(
-    dshProd.buildAndDeploySteps[0].includes('--var DSH_SSO_VERIFY_URL:https://auth.domon.ai/api/auth/get-session'),
-    `dsh official deploy step must override DSH_SSO_VERIFY_URL: ${dshProd.buildAndDeploySteps[0]}`,
+    dshCustomIssuer.buildAndDeploySteps[0].includes('--var DSH_SSO_VERIFY_URL:https://auth-custom.domon.ai/api/auth/get-session'),
+    `dsh deploy step must override DSH_SSO_VERIFY_URL when authIssuer differs: ${dshCustomIssuer.buildAndDeploySteps[0]}`,
   );
 });
 
