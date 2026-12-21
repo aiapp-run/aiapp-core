@@ -125,12 +125,12 @@ test.describe('downstream-contracts: hermetic multi-app contract guarantees', ()
     expect(parsePackageIdentity(storeId)).toEqual({
       kind: 'scoped',
       id: storeId,
-      scope: '@domon-ai',
+      scope: '@aiapp-run',
       name: 'store-plugin',
       catalogPackageKey: storeId,
     });
     expect(splitPluginPackageId(parsePluginPackageId(storeId))).toEqual({
-      scope: '@domon-ai',
+      scope: '@aiapp-run',
       name: 'store-plugin',
     });
 
@@ -763,26 +763,6 @@ test.describe('downstream-contracts: real read-only verification against aiapp-g
       'aiapp-gitcell or aiapp-domon repo not present in workspace',
     );
 
-    const gitcellApp = parseAppDeclaration(
-      readJsonFile(path.join(GITCELL_REPO, 'app', 'app.json')),
-    );
-    expect(gitcellApp.id).toBe('gitcell');
-    expect(gitcellApp.dshKernel?.version).toBe('0.2.2-rc.4');
-    expect(gitcellApp.plugins.map((p) => p.id)).toEqual([
-      'gitcell-shell',
-      'gitcell-client',
-      'gitcell-git-view',
-      'gitcell-git-editor',
-      'gitcell-chat-sidebar',
-      'gitcell-host',
-    ]);
-    expect(gitcellApp.publicPages).toEqual([{ path: '/overview', exportName: 'public-overview' }]);
-    expect(gitcellApp.views?.items.map((item) => item.id)).toEqual([
-      'git-browser',
-      'git-editor',
-      'git-chat-sidebar',
-    ]);
-
     const domonApp = parseAppDeclaration(
       readJsonFile(path.join(DOMON_REPO, 'apps', 'domon-site', 'app.json')),
     );
@@ -793,12 +773,7 @@ test.describe('downstream-contracts: real read-only verification against aiapp-g
     ]);
 
     const manifests = [
-      path.join(GITCELL_REPO, 'plugin', 'shell', 'plugin.json'),
-      path.join(GITCELL_REPO, 'plugin', 'client', 'plugin.json'),
-      path.join(GITCELL_REPO, 'plugin', 'git-view', 'plugin.json'),
-      path.join(GITCELL_REPO, 'plugin', 'git-editor', 'plugin.json'),
-      path.join(GITCELL_REPO, 'plugin', 'chat-sidebar', 'plugin.json'),
-      path.join(GITCELL_REPO, 'plugin', 'host', 'plugin.json'),
+      path.join(GITCELL_REPO, 'packages', 'gitcell-ui-widgets', 'plugin.json'),
       path.join(DOMON_REPO, 'packages', 'domon-brand-plugin', 'plugin.json'),
       path.join(DOMON_REPO, 'packages', 'domon-billing-boundary', 'plugin.json'),
     ];
@@ -806,26 +781,15 @@ test.describe('downstream-contracts: real read-only verification against aiapp-g
       parsePluginManifest(readJsonFile(manifestPath)),
     );
     expect(parsedManifests.map((m) => m.id)).toEqual([
-      'gitcell-shell',
-      'gitcell-client',
-      'gitcell-git-view',
-      'gitcell-git-editor',
-      'gitcell-chat-sidebar',
-      'gitcell-host',
+      '@gitcell-dev/ui-widgets',
       'domon-brand-plugin',
       'domon-billing-boundary',
     ]);
 
-    const sidebarManifest = parsedManifests.find((m) => m.id === 'gitcell-chat-sidebar');
-    expect(sidebarManifest?.exports['sidebar']?.sharedExternals).toEqual([
-      'react',
-      'react/jsx-runtime',
-      'react-dom',
-      'react-dom/client',
-    ]);
-
-    const gitcellHostManifest = parsedManifests.find((m) => m.id === 'gitcell-host');
-    expect(gitcellHostManifest?.exports['host']?.interfaceVersion).toBe(1);
+    const gitcellWidgetsManifest = parsedManifests.find((m) => m.id === '@gitcell-dev/ui-widgets');
+    expect(gitcellWidgetsManifest?.sharedExternals).toEqual(['react', 'react-dom']);
+    expect(gitcellWidgetsManifest?.requiredServices).toEqual(['gitcell']);
+    expect(gitcellWidgetsManifest?.exports['repo-browser']?.kind).toBe('view');
 
     const pages: readonly {
       readonly packageId: string;
@@ -836,33 +800,6 @@ test.describe('downstream-contracts: real read-only verification against aiapp-g
       readonly artifactRole: string;
       readonly htmlPath: string;
     }[] = [
-      {
-        packageId: 'gitcell-shell',
-        version: '0.1.0',
-        exportName: 'shell',
-        exportKind: 'shell',
-        routePath: '/',
-        artifactRole: 'index-html',
-        htmlPath: path.join(GITCELL_REPO, 'plugin', 'shell', 'shell.html'),
-      },
-      {
-        packageId: 'gitcell-shell',
-        version: '0.1.0',
-        exportName: 'public-detail',
-        exportKind: 'public-detail',
-        routePath: '/detail',
-        artifactRole: 'public-detail',
-        htmlPath: path.join(GITCELL_REPO, 'plugin', 'shell', 'overview.html'),
-      },
-      {
-        packageId: 'gitcell-shell',
-        version: '0.1.0',
-        exportName: 'public-overview',
-        exportKind: 'public-detail',
-        routePath: '/overview',
-        artifactRole: 'public-page:/overview',
-        htmlPath: path.join(GITCELL_REPO, 'plugin', 'shell', 'public-overview.html'),
-      },
       {
         packageId: 'domon-brand-plugin',
         version: '1.0.0',
@@ -934,61 +871,26 @@ test.describe('downstream-contracts: real read-only verification against aiapp-g
 
     const scratch = makeTempDir('aiapp-gitcell-domon-verify-');
     try {
-      const gitcellWorkDir = path.join(scratch, 'gitcell-work');
-      const gitcellBuilt = await buildApp({
-        appJsonPath: path.join(GITCELL_REPO, 'app', 'app.json'),
-        workDir: gitcellWorkDir,
-        pluginDirs: {
-          'gitcell-shell': path.join(GITCELL_REPO, 'plugin', 'shell'),
-          'gitcell-client': path.join(GITCELL_REPO, 'plugin', 'client'),
-          'gitcell-git-view': path.join(GITCELL_REPO, 'plugin', 'git-view'),
-          'gitcell-git-editor': path.join(GITCELL_REPO, 'plugin', 'git-editor'),
-          'gitcell-chat-sidebar': path.join(GITCELL_REPO, 'plugin', 'chat-sidebar'),
-          'gitcell-host': path.join(GITCELL_REPO, 'plugin', 'host'),
-        },
-        sharedExternals: [...DEFAULT_HOST_SHARED_EXTERNALS],
-      });
-
-      const gitcellLock = parseCompositionLock(gitcellBuilt.lock);
-      expect(digestOfJson(gitcellLock)).toBe(gitcellBuilt.releaseId);
-      expect(verifyWorkDirArtifacts(gitcellWorkDir)).toEqual(gitcellLock);
-      expect(gitcellLock.artifacts.map((a) => a.role)).toEqual([
-        'shell-source',
-        'index-html',
-        'public-detail',
-        'public-page:/overview',
-        'client-script',
-        'host-module',
-        'view-module:git-browser',
-        'view-module:git-editor',
-        'view-module:git-chat-sidebar',
-        'dsh-kernel-base',
-      ]);
-
-      const gitcellSidebarBuilt = await buildLockedPackageExport({
-        pluginDir: path.join(GITCELL_REPO, 'plugin', 'chat-sidebar'),
-        exportName: 'sidebar',
+      const gitcellWidgetsBuilt = await buildLockedPackageExport({
+        pluginDir: path.join(GITCELL_REPO, 'packages', 'gitcell-ui-widgets'),
+        exportName: 'repo-browser',
         hostProvidedExternals: {
           react: '19.3.1',
           'react-dom': '19.3.1',
         },
       });
-      expect(gitcellSidebarBuilt.exportItem.packageId).toBe('gitcell-chat-sidebar');
-      expect(gitcellSidebarBuilt.externalizedSpecifiers).toContain('react');
-      expect(gitcellSidebarBuilt.externalizedSpecifiers).toContain('react-dom/client');
-      expect(gitcellSidebarBuilt.dependencyLock.sharedExternals).toEqual([
+      expect(gitcellWidgetsBuilt.exportItem.packageId).toBe('@gitcell-dev/ui-widgets');
+      expect(gitcellWidgetsBuilt.dependencyLock.sharedExternals).toEqual([
         { specifier: 'react', provider: 'host' },
         { specifier: 'react-dom', provider: 'host' },
-        { specifier: 'react-dom/client', provider: 'host' },
-        { specifier: 'react/jsx-runtime', provider: 'host' },
       ]);
 
-      const tamperedSidebar = Buffer.from(gitcellSidebarBuilt.exportItem.bytes);
-      tamperedSidebar[0] = (tamperedSidebar[0] ?? 0) ^ 0xff;
+      const tamperedWidget = Buffer.from(gitcellWidgetsBuilt.exportItem.bytes);
+      tamperedWidget[0] = (tamperedWidget[0] ?? 0) ^ 0xff;
       expect(() =>
         verifyPackageDependencyLockIntegrity({
-          lock: gitcellSidebarBuilt.dependencyLock,
-          rootBytes: tamperedSidebar,
+          lock: gitcellWidgetsBuilt.dependencyLock,
+          rootBytes: tamperedWidget,
           dependencyArtifacts: [],
         }),
       ).toThrow(/SHA-256 mismatch/i);
@@ -1183,7 +1085,7 @@ test.describe('downstream-contracts: audit-6repo-staging --repos/--fail-on-drift
       expect(equalsSyntaxTextRun.stdout).toContain('repos=core,comfyui');
       expect(equalsSyntaxTextRun.stdout).not.toContain('domon (aiapp-domon)');
 
-      writeRepoFile('aiapp-gitcell', 'wrangler.jsonc', {
+      writeRepoFile('aiapp-gitcell', 'apps/worker/wrangler.jsonc', {
         name: 'aiapp-gitcell',
         vars: { GITCELL_APP_URL: 'http://127.0.0.1:19620' },
       });
