@@ -175,15 +175,22 @@ async function readBodyBytesBounded(stream, maxBytes) {
   const reader = stream.getReader();
   const chunks = [];
   let total = 0;
-  for (;;) {
-    const read = await reader.read();
-    if (read.done) break;
-    total += read.value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel();
-      throw new Error('json body exceeds the byte budget');
+  try {
+    for (;;) {
+      const read = await reader.read();
+      if (read.done) break;
+      total += read.value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('json body exceeds the byte budget');
+      }
+      chunks.push(read.value);
     }
-    chunks.push(read.value);
+  } catch (err) {
+    await reader.cancel().catch(() => {});
+    throw err;
+  } finally {
+    reader.releaseLock();
   }
   const bytes = new Uint8Array(total);
   let offset = 0;

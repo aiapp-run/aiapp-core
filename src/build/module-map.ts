@@ -18,6 +18,8 @@ import type { Digest } from '../contracts/index.js';
 import {
   createVfsAssetsModuleSource,
   HOST_NODE_FS_PROMISES_GUARD,
+  WORKER_JSON_BODY_BYTE_BUDGET,
+  WORKER_SAFE_JSON_HELPERS,
 } from '../runtime/loader/module-graph.js';
 
 export { createVfsAssetsModuleSource, HOST_NODE_FS_PROMISES_GUARD };
@@ -168,7 +170,48 @@ export default {
 };
 `;
 
-const WORKERD_LEGACY_WRAPPER_SOURCE = `export default {
+const WORKERD_MAP_REQUEST_HELPERS = `${WORKER_SAFE_JSON_HELPERS}
+const WORKERD_HEADER_JSON_MAX_CHARS = 16384;
+async function readRequestJsonBounded(req) {
+  const rawLength = req.headers.get('content-length');
+  if (rawLength !== null) {
+    const trimmed = rawLength.trim();
+    if (!/^\\d+$/.test(trimmed)) {
+      if (req.body) await req.body.cancel().catch(() => {});
+      return { ok: false, response: Response.json({ error: 'invalid JSON body' }, { status: 400 }) };
+    }
+    const declared = Number(trimmed);
+    if (!Number.isSafeInteger(declared) || declared > ${WORKER_JSON_BODY_BYTE_BUDGET}) {
+      if (req.body) await req.body.cancel().catch(() => {});
+      return { ok: false, response: Response.json({ error: 'request body too large' }, { status: 413 }) };
+    }
+  }
+  try {
+    const value = await readJsonBodyBounded(req.body, ${WORKER_JSON_BODY_BYTE_BUDGET});
+    return { ok: true, value };
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('byte budget')) {
+      return { ok: false, response: Response.json({ error: 'request body too large' }, { status: 413 }) };
+    }
+    return { ok: false, response: Response.json({ error: 'invalid JSON body' }, { status: 400 }) };
+  }
+}
+function parseHeaderJsonBounded(req, headerName, errorMessage) {
+  const raw = req.headers.get(headerName);
+  if (!raw) return { ok: true, value: null };
+  if (raw.length > WORKERD_HEADER_JSON_MAX_CHARS) {
+    return { ok: false, response: Response.json({ error: errorMessage }, { status: 400 }) };
+  }
+  try {
+    return { ok: true, value: parseJsonBounded(raw) };
+  } catch {
+    return { ok: false, response: Response.json({ error: errorMessage }, { status: 400 }) };
+  }
+}
+`;
+
+const WORKERD_LEGACY_WRAPPER_SOURCE = `${WORKERD_MAP_REQUEST_HELPERS}
+export default {
   async fetch(req) {
     const url = new URL(req.url);
     let service;
@@ -219,46 +262,16 @@ const WORKERD_LEGACY_WRAPPER_SOURCE = `export default {
     if (typeof fn !== 'function') {
       return Response.json({ error: 'host service not found: ' + service }, { status: 404 });
     }
-    let input;
-    try {
-      input = await req.json();
-    } catch {
-      return Response.json({ error: 'invalid JSON body' }, { status: 400 });
+    const inputRes = await readRequestJsonBounded(req);
+    if (!inputRes.ok) {
+      return inputRes.response;
     }
-    const hasUnsafeJson = (root) => {
-      const stack = [{ v: root, d: 0 }];
-      while (stack.length > 0) {
-        const cur = stack.pop();
-        if (!cur || !cur.v || typeof cur.v !== 'object') continue;
-        if (cur.d > 64) return true;
-        if (Array.isArray(cur.v)) {
-          for (let i = 0; i < cur.v.length; i += 1) stack.push({ v: cur.v[i], d: cur.d + 1 });
-          continue;
-        }
-        for (const k of Object.getOwnPropertyNames(cur.v)) {
-          if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
-          if (Object.prototype.propertyIsEnumerable.call(cur.v, k)) {
-            stack.push({ v: cur.v[k], d: cur.d + 1 });
-          }
-        }
-      }
-      return false;
-    };
-    if (input && typeof input === 'object' && hasUnsafeJson(input)) {
-      return Response.json({ error: 'invalid JSON body' }, { status: 400 });
+    const input = inputRes.value;
+    const contextRes = parseHeaderJsonBounded(req, 'x-aiapp-internal-context', 'invalid internal context');
+    if (!contextRes.ok) {
+      return contextRes.response;
     }
-    const rawContext = req.headers.get('x-aiapp-internal-context');
-    let trustedContext = null;
-    if (rawContext) {
-      try {
-        trustedContext = JSON.parse(rawContext);
-        if (trustedContext && typeof trustedContext === 'object' && hasUnsafeJson(trustedContext)) {
-          return Response.json({ error: 'invalid internal context' }, { status: 400 });
-        }
-      } catch {
-        return Response.json({ error: 'invalid internal context' }, { status: 400 });
-      }
-    }
+    const trustedContext = contextRes.value;
     try {
       if (typeof globalThis.__aiappResetRequestTmpVfs === 'function') {
         globalThis.__aiappResetRequestTmpVfs();
@@ -282,7 +295,8 @@ const WORKERD_LEGACY_WRAPPER_SOURCE = `export default {
 };
 `;
 
-const WORKERD_DSH_WRAPPER_SOURCE = `import { openTrustedAppBaseContext, hostLoaderStatus } from './dsh-kernel-base.js';
+const WORKERD_DSH_WRAPPER_SOURCE = `${WORKERD_MAP_REQUEST_HELPERS}
+import { openTrustedAppBaseContext, hostLoaderStatus } from './dsh-kernel-base.js';
 
 export default {
   async fetch(req) {
@@ -293,58 +307,21 @@ export default {
     } catch {
       return Response.json({ error: 'malformed service path' }, { status: 400 });
     }
-    let input;
-    try {
-      input = await req.json();
-    } catch {
-      return Response.json({ error: 'invalid JSON body' }, { status: 400 });
+    const inputRes = await readRequestJsonBounded(req);
+    if (!inputRes.ok) {
+      return inputRes.response;
     }
-    const hasUnsafeJson = (root) => {
-      const stack = [{ v: root, d: 0 }];
-      while (stack.length > 0) {
-        const cur = stack.pop();
-        if (!cur || !cur.v || typeof cur.v !== 'object') continue;
-        if (cur.d > 64) return true;
-        if (Array.isArray(cur.v)) {
-          for (let i = 0; i < cur.v.length; i += 1) stack.push({ v: cur.v[i], d: cur.d + 1 });
-          continue;
-        }
-        for (const k of Object.getOwnPropertyNames(cur.v)) {
-          if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
-          if (Object.prototype.propertyIsEnumerable.call(cur.v, k)) {
-            stack.push({ v: cur.v[k], d: cur.d + 1 });
-          }
-        }
-      }
-      return false;
-    };
-    if (input && typeof input === 'object' && hasUnsafeJson(input)) {
-      return Response.json({ error: 'invalid JSON body' }, { status: 400 });
+    const input = inputRes.value;
+    const contextRes = parseHeaderJsonBounded(req, 'x-aiapp-internal-context', 'invalid internal context');
+    if (!contextRes.ok) {
+      return contextRes.response;
     }
-    const rawContext = req.headers.get('x-aiapp-internal-context');
-    let trustedContext = null;
-    if (rawContext) {
-      try {
-        trustedContext = JSON.parse(rawContext);
-        if (trustedContext && typeof trustedContext === 'object' && hasUnsafeJson(trustedContext)) {
-          return Response.json({ error: 'invalid internal context' }, { status: 400 });
-        }
-      } catch {
-        return Response.json({ error: 'invalid internal context' }, { status: 400 });
-      }
+    const trustedContext = contextRes.value;
+    const pinRes = parseHeaderJsonBounded(req, 'x-aiapp-dsh-kernel-pin', 'invalid dsh kernel pin');
+    if (!pinRes.ok) {
+      return pinRes.response;
     }
-    const rawPin = req.headers.get('x-aiapp-dsh-kernel-pin');
-    let dshKernelPin = null;
-    if (rawPin) {
-      try {
-        dshKernelPin = JSON.parse(rawPin);
-        if (dshKernelPin && typeof dshKernelPin === 'object' && hasUnsafeJson(dshKernelPin)) {
-          return Response.json({ error: 'invalid dsh kernel pin' }, { status: 400 });
-        }
-      } catch {
-        return Response.json({ error: 'invalid dsh kernel pin' }, { status: 400 });
-      }
-    }
+    const dshKernelPin = pinRes.value;
 
     const redactErr = (err) => {
       const raw = (err && err.message) || String(err);
