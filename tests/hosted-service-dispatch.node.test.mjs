@@ -817,6 +817,56 @@ test('Wave 17: createR2ArtifactFace.loadArtifact refuses corrupted blobs and cap
   const kvKey405 = await bridge.fetch(new Request('https://bridge.internal/kv/k1', { method: 'POST' }));
   assert.equal(kvKey405.status, 405);
   assert.equal(kvKey405.headers.get('allow'), 'GET, PUT, DELETE');
+
+  let unsafeClCancelled = false;
+  const unsafeClRes = await bridge.fetch(
+    new Request('https://bridge.internal/kv/k1', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'content-length': '9007199254740993' },
+      body: new ReadableStream({
+        cancel() {
+          unsafeClCancelled = true;
+        },
+      }),
+      duplex: 'half',
+    }),
+  );
+  assert.equal(unsafeClRes.status, 400);
+  assert.equal((await unsafeClRes.json()).error, 'invalid_value');
+  assert.equal(unsafeClCancelled, true);
+
+  let hugeClCancelled = false;
+  const hugeClRes = await bridge.fetch(
+    new Request('https://bridge.internal/kv/k1', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'content-length': String(64 * 1024 + 1) },
+      body: new ReadableStream({
+        cancel() {
+          hugeClCancelled = true;
+        },
+      }),
+      duplex: 'half',
+    }),
+  );
+  assert.equal(hugeClRes.status, 413);
+  assert.equal((await hugeClRes.json()).error, 'value_too_large');
+  assert.equal(hugeClCancelled, true);
+
+  const errStream = new ReadableStream({
+    pull(controller) {
+      controller.error(new Error('stream_read_error'));
+    },
+  });
+  const errRes = await bridge.fetch(
+    new Request('https://bridge.internal/kv/k1', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: errStream,
+      duplex: 'half',
+    }),
+  );
+  assert.equal(errRes.status, 400);
+  assert.equal(errStream.locked, false);
 });
 
 test('POST /service/<alias> rejects 302/opaqueredirect from stateful-worker or isolate with 502 and redirect:manual', async () => {

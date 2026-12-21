@@ -19,7 +19,11 @@ async function readBoundedBridgeBody(request: Request, maxBytes: number): Promis
       throw new Error('invalid content-length header');
     }
     const declaredBytes = Number(trimmed);
-    if (!Number.isSafeInteger(declaredBytes) || declaredBytes > maxBytes) {
+    if (!Number.isSafeInteger(declaredBytes)) {
+      await request.body?.cancel().catch(() => {});
+      throw new Error('invalid content-length header');
+    }
+    if (declaredBytes > maxBytes) {
       await request.body?.cancel().catch(() => {});
       throw new CapabilityBridgeBodyTooLargeError();
     }
@@ -38,13 +42,11 @@ async function readBoundedBridgeBody(request: Request, maxBytes: number): Promis
         await reader.cancel().catch(() => {});
         throw new CapabilityBridgeBodyTooLargeError();
       }
-      try {
-        text += decoder.decode(value, { stream: true });
-      } catch (error) {
-        await reader.cancel().catch(() => {});
-        throw error;
-      }
+      text += decoder.decode(value, { stream: true });
     }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
   } finally {
     reader.releaseLock();
   }

@@ -16,7 +16,7 @@ const DIGEST: Digest = 'sha256:' + 'a'.repeat(64);
 
 test.describe('body-cancel on bad Content-Length and lstatSync symlink rejection', () => {
   test('createPluginIsolateDispatcher cancels response.body on invalid or oversized Content-Length', async () => {
-    for (const badCl of ['0x10', '1e2', '', '99999999']) {
+    for (const badCl of ['0x10', '1e2', '', '9007199254740993', '99999999']) {
       let cancelled = false;
       const dispatcher = createPluginIsolateDispatcher({
         loader: {

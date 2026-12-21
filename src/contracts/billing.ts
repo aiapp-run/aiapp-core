@@ -405,8 +405,9 @@ async function readBoundedJsonRecord(res: Response): Promise<Record<string, unkn
   const rawLength = res.headers.get('content-length');
   if (rawLength !== null) {
     const trimmed = rawLength.trim();
-    if (!/^[0-9]+$/.test(trimmed) || Number(trimmed) > MAX_RESPONSE_BYTES) {
-      cancelBody(res);
+    const declared = Number(trimmed);
+    if (!/^[0-9]+$/.test(trimmed) || !Number.isSafeInteger(declared) || declared > MAX_RESPONSE_BYTES) {
+      await res.body?.cancel().catch(() => {});
       return null;
     }
   }
