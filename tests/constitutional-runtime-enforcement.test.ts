@@ -227,6 +227,9 @@ test('web-session-token signs and verifies callerKind, agentConfirmed, and agent
   ).toString('base64url');
   expect(await verifyWebSessionToken(`${badPayloadB64}.${token.split('.')[1]}`, secret)).toBeNull();
   expect(payloadB64).toBeTruthy();
+
+  await expect(mintWebSessionToken({ id: 'user\r\n1', scopes: [] }, secret)).rejects.toThrow(/control chars/);
+  await expect(mintWebSessionToken({ id: 'user-1', scopes: ['read\x00'] }, secret)).rejects.toThrow(/scope/);
 });
 
 test('handleHostedServiceDispatchRequest enforces agent sideEffect confirmation gate before loader', async () => {

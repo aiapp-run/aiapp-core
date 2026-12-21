@@ -22,8 +22,28 @@ function isServiceSideEffect(value: unknown): value is ServiceSideEffect {
 
 const MAX_ORIGIN_LENGTH = 256;
 const MAX_TENANT_ID_LENGTH = 128;
+const MAX_USER_ID_LENGTH = 256;
+const MAX_SCOPE_LENGTH = 128;
+const MAX_SCOPES_COUNT = 64;
 const CONTROL_CHAR_RE = /[\x00-\x1F\x7F]/;
 const ROOT_CALL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+function isValidUserId(raw: unknown): raw is string {
+  return (
+    typeof raw === 'string' &&
+    raw.length > 0 &&
+    raw.length <= MAX_USER_ID_LENGTH &&
+    !CONTROL_CHAR_RE.test(raw)
+  );
+}
+
+function isValidScopes(raw: unknown): raw is readonly string[] {
+  return (
+    Array.isArray(raw) &&
+    raw.length <= MAX_SCOPES_COUNT &&
+    raw.every((s) => typeof s === 'string' && s.length > 0 && s.length <= MAX_SCOPE_LENGTH && !CONTROL_CHAR_RE.test(s))
+  );
+}
 
 function canonicalTenantId(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_TENANT_ID_LENGTH) return null;
@@ -50,8 +70,8 @@ const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 function toBase64Url(bytes: Uint8Array): string {
   let bin = '';
-  for (let i = 0; i < bytes.byteLength; i += 1) {
-    bin += String.fromCharCode(bytes[i] ?? 0);
+  for (let offset = 0; offset < bytes.byteLength; offset += 0x4000) {
+    bin += String.fromCharCode(...bytes.subarray(offset, Math.min(bytes.byteLength, offset + 0x4000)));
   }
   return btoa(bin).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '');
 }
@@ -103,11 +123,11 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export async function mintWebSessionToken(user: WebSessionUser, secret: string): Promise<string> {
-  if (typeof user.id !== 'string' || user.id.length === 0) {
-    throw new Error('aiapp-core: WebSessionUser.id must be a non-empty string');
+  if (!isValidUserId(user.id)) {
+    throw new Error('aiapp-core: WebSessionUser.id must be a non-empty string without control chars');
   }
-  if (!Array.isArray(user.scopes) || !user.scopes.every((s) => typeof s === 'string')) {
-    throw new Error('aiapp-core: WebSessionUser.scopes must be an array of strings');
+  if (!isValidScopes(user.scopes)) {
+    throw new Error('aiapp-core: WebSessionUser.scopes must be a bounded array of valid scope strings');
   }
   if (typeof secret !== 'string' || secret.length === 0) {
     throw new Error('aiapp-core: session secret must be a non-empty string');
@@ -223,14 +243,14 @@ export async function verifyWebSessionToken(
   const scopes = parsed['scopes'];
   const rawOrigin = parsed['origin'];
   const exp = parsed['exp'];
-  if (typeof id !== 'string' || id.length === 0) return null;
+  if (!isValidUserId(id)) return null;
   let tenantId: string | undefined;
   if (rawTenantId !== undefined) {
     const normalizedTenantId = canonicalTenantId(rawTenantId);
     if (normalizedTenantId === null) return null;
     tenantId = normalizedTenantId;
   }
-  if (!Array.isArray(scopes) || !scopes.every((s): s is string => typeof s === 'string')) return null;
+  if (!isValidScopes(scopes)) return null;
   let origin: string | undefined;
   if (rawOrigin !== undefined) {
     const normalizedOrigin = canonicalHttpOrigin(rawOrigin);
@@ -238,7 +258,7 @@ export async function verifyWebSessionToken(
     origin = normalizedOrigin;
   }
   if (exp !== undefined) {
-    if (typeof exp !== 'number' || !Number.isSafeInteger(exp) || exp * 1000 <= nowMs) {
+    if (typeof exp !== 'number' || !Number.isSafeInteger(exp) || exp <= 0 || !Number.isFinite(exp * 1000) || exp * 1000 <= nowMs) {
       return null;
     }
   }
