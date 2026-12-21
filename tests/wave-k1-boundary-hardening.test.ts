@@ -1347,6 +1347,22 @@ test('Wave K16: the injected worker JSON readers pin budget equality and stream 
   const ipcOver = overStream([Buffer.from(over, 'utf8')]);
   await expect(readResponseBodyBounded(new Response(ipcOver.stream), budget)).rejects.toThrow();
   expect(ipcOver.wasCancelled()).toBe(true);
+
+  for (const badCl of ['10abc', '-1', '01', '9007199254740993', String(budget + 1)]) {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    await expect(
+      readResponseBodyBounded(
+        new Response(stream, { status: 200, headers: { 'content-length': badCl } }),
+        budget,
+      ),
+    ).rejects.toThrow();
+    expect(cancelled).toBe(true);
+  }
 });
 
 function deepJsonContainers(depth: number): string {

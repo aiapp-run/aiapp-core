@@ -21,7 +21,7 @@ import {
   type HostedResponse,
 } from './hosted-entry.js';
 import { BASELINE_SECURITY_HEADERS } from './security-headers.js';
-import { readResponseBodyBounded } from './response-body-bounded.js';
+import { checkDeclaredContentLength, readResponseBodyBounded } from './response-body-bounded.js';
 import { mintWebSessionToken } from './web-session-token.js';
 
 type BoundedBodyReadResult =
@@ -33,16 +33,10 @@ async function readBoundedResponseWithDeadline(
   maxBytes: number,
   deadlineAtMs: number,
 ): Promise<BoundedBodyReadResult> {
-  const rawLength = res.headers.get('content-length');
-  if (rawLength !== null) {
-    const trimmed = rawLength.trim();
-    if (/^\d+$/.test(trimmed)) {
-      const declared = Number(trimmed);
-      if (Number.isSafeInteger(declared) && declared > maxBytes) {
-        await res.body?.cancel().catch(() => {});
-        return { ok: false, reason: 'too_large' };
-      }
-    }
+  const lengthVerdict = checkDeclaredContentLength(res, maxBytes);
+  if (lengthVerdict !== 'ok') {
+    await res.body?.cancel().catch(() => {});
+    return { ok: false, reason: lengthVerdict === 'too_large' ? 'too_large' : 'read_error' };
   }
   const reader = res.body?.getReader();
   if (reader === undefined) {
