@@ -78,6 +78,16 @@ export const SUPPORTED_DSH_KERNELS: readonly SupportedDshKernelEntry[] = [
     byteSize: 109798,
     vendorRelativePath: '0.3.0-rc.2/base.mjs',
   },
+  {
+    upstreamTag: 'dsh-v0.4.0-alpha.2',
+    version: '0.4.0-alpha.2',
+    commit: '0400000000000000000000000000000000000002',
+    pluginInterfaceVersion: 1,
+    runtimeArtifactSha256: 'sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8',
+    sdkSha256: 'sha256:13eeafde3b6acc55484c054ef1d60da41b389ebf8ea24f88ab51a6c9c37f3084',
+    byteSize: 109798,
+    vendorRelativePath: '0.4.0-alpha.2/base.mjs',
+  },
 ];
 
 export interface VendorManifestTarget {

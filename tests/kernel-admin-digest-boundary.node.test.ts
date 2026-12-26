@@ -262,3 +262,23 @@ test('prepareDshKernel and verifyExecutionTarget succeed for 0.3.0-rc.2', (t) =>
   });
   assert.equal(verified.ok, true);
 });
+
+test('prepareDshKernel and verifyExecutionTarget succeed for 0.4.0-alpha.2', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'aiapp-core-kernel-040alpha2-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dbPath = path.join(dir, 'control.sqlite');
+  const workDir = path.join(dir, 'work');
+
+  const prepared = prepareDshKernel({
+    dbPath,
+    workDir,
+    version: '0.4.0-alpha.2',
+  });
+  assert.equal(prepared.version, '0.4.0-alpha.2');
+  const verified = verifyExecutionTarget({
+    dbPath,
+    version: '0.4.0-alpha.2',
+    targetHost: 'cloudflare-workers',
+  });
+  assert.equal(verified.ok, true);
+});
