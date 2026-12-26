@@ -1,4 +1,4 @@
-> **架构宪法（最高约束）**：动手改代码或拆任务前，必读 `../aiapp-specs/aiapp-core/ARCHITECTURE-CONSTITUTION.md`。
+> **架构宪法（最高约束 / Architecture Constitution）**：动手改代码或拆任务前，必读 `../aiapp-specs/ARCHITECTURE-CONSTITUTION.md`（中文：`../aiapp-specs/zh-CN/ARCHITECTURE-CONSTITUTION.md`，在线：https://github.com/aiapp-run/aiapp-specs/blob/main/ARCHITECTURE-CONSTITUTION.md）。
 > 任何实现不得违反其中的插件交付、DSH 双向兼容、共享后端边界与测试卫生棘轮。
 
 # Engineering Principles & Standards
