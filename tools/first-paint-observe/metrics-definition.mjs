@@ -110,7 +110,7 @@ export const WEB_PROFILE_DENOMINATOR = Object.freeze({
 });
 
 export const METRIC_DEFINITIONS = Object.freeze({
-  specReference: 'SPEC 194-205 (aiapp-specs/aiapp-core/SPEC.md)',
+  specReference: 'SPEC 194-205 (aiapp-specs/specs/aiapp-core/SPEC.md)',
   noSingleRunSpeedupClaim:
     'Distributions over >=5 rounds (min/median/max) are reported; single-run speedup percentage claims are prohibited.',
   T_meaningful_content: {
