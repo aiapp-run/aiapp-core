@@ -128,6 +128,20 @@ export function makeCatalogFace(dbPath: string): HostedCatalogFace {
         throw err;
       }
       if (resolution.status !== 'ok') return resolution;
+      const dshKernel =
+        resolution.lock.dshKernel ??
+        (resolution.lock.kernelIdentity?.executionTarget.platform === 'workerd'
+          ? {
+              upstreamTag: resolution.lock.kernelIdentity.upstream.tag,
+              version: resolution.lock.kernelIdentity.upstream.version,
+              commit: resolution.lock.kernelIdentity.upstream.commit,
+              pluginInterfaceVersion: resolution.lock.kernelIdentity.abi.pluginInterfaceVersion,
+              runtimeArtifactSha256: resolution.lock.kernelIdentity.executionTarget.kernelArtifactSha256,
+              ...(resolution.lock.kernelIdentity.sdk !== undefined
+                ? { sdkSha256: resolution.lock.kernelIdentity.sdk.digest }
+                : {}),
+            }
+          : undefined);
       return {
         status: 'ok',
         appId: resolution.appId,
@@ -141,6 +155,7 @@ export function makeCatalogFace(dbPath: string): HostedCatalogFace {
           digest: a.digest,
           mediaType: a.mediaType,
         })),
+        ...(dshKernel !== undefined ? { dshKernel } : {}),
       };
     },
   };

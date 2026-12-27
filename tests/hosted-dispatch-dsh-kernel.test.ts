@@ -533,9 +533,21 @@ test('hostedWorker executes concurrent 0.3.0-rc.5 and 0.4.0-alpha.2 DSH kernels 
     });
     expect(pointerSpoofRes.status).toBe(503);
 
-    // Restore verified status + valid execution_sha256, then tamper R2 bytes for v2KernelDigest -> fail closed 503
+    // 4d. Cross-host pointer (target_host != 'cloudflare-workers') fails closed with 503
     await db
-      .prepare(`UPDATE kernel_execution_targets SET execution_sha256 = ? WHERE id = ?`)
+      .prepare(`UPDATE kernel_execution_targets SET execution_sha256 = ?, target_host = 'tauri-desktop' WHERE id = ?`)
+      .bind(v2KernelDigest, targetV2Id)
+      .run();
+    const wrongHostRes = await sendWorkerdRequest(mf, 'alpha2.aiapp.run', '/host', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: makeHostDispatchBody('app-alpha2-host', alpha2Release.hostDigest, { who: 'alpha2-wrong-host' }),
+    });
+    expect(wrongHostRes.status).toBe(503);
+
+    // Restore verified status + cloudflare-workers target_host + valid execution_sha256, then tamper R2 bytes -> fail closed 503
+    await db
+      .prepare(`UPDATE kernel_execution_targets SET target_host = 'cloudflare-workers', execution_sha256 = ? WHERE id = ?`)
       .bind(v2KernelDigest, targetV2Id)
       .run();
     const hexKey = v2KernelDigest.slice('sha256:'.length);

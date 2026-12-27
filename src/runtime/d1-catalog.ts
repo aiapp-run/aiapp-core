@@ -92,6 +92,7 @@ const RELEASE_DEV_ONLY_SQL = `SELECT dev_only AS devOnly
 
 const KERNEL_TARGET_POINTER_SQL = `SELECT ktp.active_target_id AS activeTargetId,
                 ket.kernel_version AS targetKernelVersion,
+                ket.target_host AS targetHost,
                 ket.execution_sha256 AS executionSha256,
                 ket.sdk_sha256 AS sdkSha256,
                 ket.upstream_tag AS upstreamTag,
@@ -170,14 +171,19 @@ async function resolveLockDshKernel(
     );
   }
   const targetKernelVersion = readString(pointerRow, 'targetKernelVersion');
+  const targetHost = readString(pointerRow, 'targetHost');
   const executionSha256 = readString(pointerRow, 'executionSha256');
   const pointerSdkSha256 = readString(pointerRow, 'sdkSha256');
   const upstreamTag = readString(pointerRow, 'upstreamTag');
   const commit = readString(pointerRow, 'commitSha');
   const pluginInterfaceVersion = readInt(pointerRow, 'pluginInterfaceVersion');
-  if (targetKernelVersion !== pin.version || pluginInterfaceVersion !== pin.pluginInterfaceVersion) {
+  if (
+    targetKernelVersion !== pin.version ||
+    targetHost !== 'cloudflare-workers' ||
+    pluginInterfaceVersion !== pin.pluginInterfaceVersion
+  ) {
     throw new CatalogUnavailableError(
-      'catalog inconsistent: kernel_target_pointers target version or pluginInterfaceVersion mismatch',
+      'catalog inconsistent: kernel_target_pointers target version, host, or pluginInterfaceVersion mismatch',
     );
   }
   if (!isSha256Digest(executionSha256) || !isSha256Digest(pointerSdkSha256)) {
