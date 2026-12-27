@@ -3,6 +3,7 @@
  *
  * Usage:
  *   tsx tools/dsh-distill/cli.ts distill --version 0.2.2-rc.4 [--git-dir <path>] [--out <dir>]
+ *   tsx tools/dsh-distill/cli.ts distill-npm --version 0.4.0-alpha.2 [--out <dir>] [--package-root <dir>] [--update-sources true]
  *   tsx tools/dsh-distill/cli.ts verify --version 0.2.2-rc.4 [--dir <dir>]
  *   tsx tools/dsh-distill/cli.ts dual-build --version 0.2.2-rc.4 [--git-dir <path>]
  *   tsx tools/dsh-distill/cli.ts probe --git-dir <path> --tag dsh-v0.2.2-rc.5
@@ -40,7 +41,8 @@ function parseFlags(args: string[]): Record<string, string> {
 }
 
 function main(): void {
-  const [command, ...rest] = process.argv.slice(2);
+  const rawArgs = process.argv.slice(2);
+  const [command, ...rest] = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
   if (!command) usage();
   const flags = parseFlags(rest);
 
