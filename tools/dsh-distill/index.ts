@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
+import { parseSafeJson } from '../../src/contracts/safe-json.js';
 
 export type Digest = `sha256:${string}`;
 
@@ -1189,9 +1190,13 @@ export function distillFromNpmPackages(opts: NpmDistillOptions): NpmDistillResul
     const dshPkgPath = stageReq.resolve('@deepseek-ai/dsh/package.json');
     const dshDir = dirname(dshPkgPath);
     const dshPkgBytes = readFileSync(dshPkgPath);
-    const dshPkgParsed = JSON.parse(dshPkgBytes.toString('utf8')) as { version?: unknown };
-    if (dshPkgParsed.version !== version) {
-      throw new Error(`Expected @deepseek-ai/dsh@${version}, resolved ${String(dshPkgParsed.version)}`);
+    const dshPkgParsed = parseSafeJson(dshPkgBytes.toString('utf8'));
+    const resolvedDshVersion =
+      typeof dshPkgParsed === 'object' && dshPkgParsed !== null && !Array.isArray(dshPkgParsed)
+        ? Reflect.get(dshPkgParsed, 'version')
+        : undefined;
+    if (resolvedDshVersion !== version) {
+      throw new Error(`Expected @deepseek-ai/dsh@${version}, resolved ${String(resolvedDshVersion)}`);
     }
     const storagePkgPath = stageReq.resolve('@deepseek-ai/dsh-storage/package.json');
     const storageDir = dirname(storagePkgPath);
