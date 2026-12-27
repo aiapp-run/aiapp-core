@@ -128,9 +128,19 @@ export function makeCatalogFace(dbPath: string): HostedCatalogFace {
         throw err;
       }
       if (resolution.status !== 'ok') return resolution;
+      if (
+        resolution.lock.kernelIdentity !== undefined &&
+        resolution.lock.kernelIdentity.executionTarget.platform !== 'workerd'
+      ) {
+        throw new HostedCatalogUnavailableError('catalog unavailable', {
+          cause: new CatalogUnavailableError(
+            `catalog inconsistent: kernelIdentity executionTarget platform "${resolution.lock.kernelIdentity.executionTarget.platform}" is not workerd`,
+          ),
+        });
+      }
       const dshKernel =
         resolution.lock.dshKernel ??
-        (resolution.lock.kernelIdentity?.executionTarget.platform === 'workerd'
+        (resolution.lock.kernelIdentity !== undefined
           ? {
               upstreamTag: resolution.lock.kernelIdentity.upstream.tag,
               version: resolution.lock.kernelIdentity.upstream.version,
@@ -142,6 +152,17 @@ export function makeCatalogFace(dbPath: string): HostedCatalogFace {
                 : {}),
             }
           : undefined);
+      if (
+        dshKernel !== undefined &&
+        dshKernel.sdkSha256 !== undefined &&
+        dshKernel.sdkSha256 === dshKernel.runtimeArtifactSha256
+      ) {
+        throw new HostedCatalogUnavailableError('catalog unavailable', {
+          cause: new CatalogUnavailableError(
+            'catalog inconsistent: dshKernel.sdkSha256 must not equal runtimeArtifactSha256',
+          ),
+        });
+      }
       return {
         status: 'ok',
         appId: resolution.appId,
