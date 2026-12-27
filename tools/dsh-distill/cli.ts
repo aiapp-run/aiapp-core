@@ -8,6 +8,7 @@
  *   tsx tools/dsh-distill/cli.ts probe --git-dir <path> --tag dsh-v0.2.2-rc.5
  */
 import {
+  distillFromNpmPackages,
   distillRelease,
   dualBuildVerify,
   probeUpstreamTag,
@@ -18,6 +19,7 @@ function usage(): never {
   console.error(
     'usage:\n' +
       '  tsx tools/dsh-distill/cli.ts distill --version <ver> [--git-dir <path>] [--out <dir>] [--vendor-input <dir>]\n' +
+      '  tsx tools/dsh-distill/cli.ts distill-npm --version <ver> [--out <dir>] [--package-root <dir>] [--update-sources true]\n' +
       '  tsx tools/dsh-distill/cli.ts verify --version <ver> [--dir <dir>]\n' +
       '  tsx tools/dsh-distill/cli.ts dual-build --version <ver> [--git-dir <path>] [--vendor-input <dir>]\n' +
       '  tsx tools/dsh-distill/cli.ts probe --git-dir <path> --tag <tag>',
@@ -50,6 +52,19 @@ function main(): void {
       gitDir: flags['git-dir'],
       outDir: flags['out'],
       vendorInputDir: flags['vendor-input'],
+    });
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
+  if (command === 'distill-npm') {
+    const version = flags['version'];
+    if (!version) usage();
+    const res = distillFromNpmPackages({
+      version,
+      outDir: flags['out'],
+      packageRootDir: flags['package-root'],
+      updateSources: flags['update-sources'] === 'true',
     });
     console.log(JSON.stringify(res, null, 2));
     return;

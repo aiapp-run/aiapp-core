@@ -13,7 +13,7 @@
  * - Strict separation of SDK digest (`sdkSha256`) from execution artifact
  *   digests (`sha256`).
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -25,9 +25,11 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as esbuild from 'esbuild';
 
 export type Digest = `sha256:${string}`;
 
@@ -930,4 +932,514 @@ export function probeUpstreamTag(opts: { gitDir: string; tag: string }): Upstrea
     licensePresent: license !== null,
     licenseSha256: license ? digestBytes(license.buf) : null,
   };
+}
+
+export interface NpmDistillOptions {
+  readonly version: string;
+  readonly outDir?: string;
+  /** Optional directory containing node_modules/@deepseek-ai/* (skips npm install when exact version matches). */
+  readonly packageRootDir?: string;
+  readonly updateSources?: boolean;
+  readonly sourcesPath?: string;
+}
+
+export interface NpmDistillResult {
+  readonly version: string;
+  readonly upstreamTag: string;
+  readonly commit: string;
+  readonly sdkSha256: Digest;
+  readonly runtimeArtifactSha256: Digest;
+  readonly byteSize: number;
+  readonly cfExecutionSha256: Digest;
+  readonly cfByteSize: number;
+  readonly outDir: string;
+  readonly manifestSha256: Digest;
+}
+
+function buildAppBaseEntrySource(version: string, commit: string): string {
+  return `import { Context, Service, symbols } from '@deepseek-ai/cordis';
+import Loader from '@deepseek-ai/cordis-plugin-loader';
+import Group from '@deepseek-ai/cordis-plugin-group';
+
+async function installHostLoader(ctx, overrides = {}, bases, disabled = {}) {
+  if (!ctx.get('loader')) await ctx.plugin(Loader, { baseUrl: 'file:///bundle/dsh-account/' });
+  const loader = ctx.loader;
+  loader.builtins.group ??= Group;
+  const register = (entries) => {
+    const ids = new Set();
+    for (const { id, plugin, config } of entries) {
+      if (ids.has(id)) throw new Error(\`Duplicate Host batch entry: \${id}\`);
+      ids.add(id);
+      loader.builtins[id] = plugin;
+      bases?.set(
+        id,
+        config && typeof config === 'object' && !Array.isArray(config)
+          ? structuredClone(Object.fromEntries(Object.entries(config)))
+          : {},
+      );
+    }
+  };
+  const create = ({ id, config }) => {
+    const options = { id, name: \`cordis:\${id}\`, config: overrides[id] ?? config, disabled: disabled[id] === true };
+    return loader.create(options);
+  };
+  const batch = async (entries) => {
+    register(entries);
+    await Promise.all(entries.map(create));
+    await loader.await();
+    for (const { id } of entries) {
+      if (disabled[id] === true) continue;
+      const entry = loader.resolve(id);
+      await entry.fiber?.await();
+      if (entry.fiber?.state !== 2) {
+        throw new Error(\`DSH host plugin did not activate: \${id} (state \${entry.fiber?.state})\`);
+      }
+    }
+  };
+  const optional = async (entries, waitUntil) => {
+    for (const { id } of entries) {
+      if (loader.store[id]) throw new Error(\`Host optional entry already exists: \${id}\`);
+    }
+    register(entries);
+    const created = await Promise.all(entries.map(async (entry) => {
+      try { await create(entry); return true; } catch { return false; }
+    }));
+    const pending = new Map(entries.map((entry, index) => [entry.id, (async () => {
+      try {
+        if (!created[index]) return { id: entry.id, active: false };
+        const fiber = loader.resolve(entry.id).fiber;
+        await fiber?.await();
+        return { id: entry.id, active: fiber?.state === 2 };
+      } catch {
+        return { id: entry.id, active: false };
+      }
+    })()]));
+    const ready = Promise.all(pending.values());
+    waitUntil(ready.then(() => {}));
+    const readyFor = async (ids) => {
+      const selected = [...new Set(ids)].map((id) => {
+        const initial = pending.get(id);
+        if (!initial) throw new Error(\`Unknown optional Host entry: \${id}\`);
+        return { id, initial };
+      });
+      return Promise.all(selected.map(async ({ id, initial }) => {
+        await initial;
+        try {
+          const fiber = loader.resolve(id).fiber;
+          await fiber?.await();
+          return { id, active: fiber?.state === 2 };
+        } catch {
+          return { id, active: false };
+        }
+      }));
+    };
+    return { ready, readyFor };
+  };
+  return Object.assign((id, plugin, config) => batch([{ id, plugin, config }]), { batch, optional });
+}
+
+function hostLoaderStatus(ctx) {
+  return {
+    implementation: 'official-cordis-loader',
+    entries: [...ctx.loader.entries()].map((entry) => ({
+      id: entry.id,
+      active: entry.fiber?.state === 2,
+    })),
+  };
+}
+
+const appBaseContract = {
+  protocol: 'dsh-app-base-probe/v1',
+  routes: { identity: 'GET /identity', state: 'GET /state', lifecycle: 'POST /probe' },
+  remoteContracts: [],
+};
+
+async function openTrustedAppBaseContext() {
+  const ctx = new Context();
+  try {
+    const mount = await installHostLoader(ctx);
+    return { ctx, mount };
+  } catch (error) {
+    try {
+      await ctx.fiber.dispose();
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Trusted app-base Context startup failed');
+    }
+    throw error;
+  }
+}
+
+function createAppBaseWorker(release, app = []) {
+  return {
+    async fetch(request) {
+      const path2 = new URL(request.url).pathname;
+      if (path2 === '/identity' && request.method === 'GET') {
+        return Response.json({ ...release, profile: 'app-base', fixture: app.length > 0, contract: appBaseContract });
+      }
+      if (request.headers.get('x-app-base-source') !== release.source) {
+        return Response.json({ error: 'app_base_source_mismatch' }, { status: 409 });
+      }
+      if (!(path2 === '/state' && request.method === 'GET') && !(path2 === '/probe' && request.method === 'POST')) {
+        return new Response(null, { status: 404 });
+      }
+      if (path2 === '/probe' && !app.length) return new Response(null, { status: 404 });
+      const ctx = new Context();
+      try {
+        const mount = await installHostLoader(ctx);
+        const snapshot = () => ({
+          ...hostLoaderStatus(ctx),
+          provider: !!ctx.get('appBaseExample'),
+          result: ctx.get('appBaseResult')?.value ?? null,
+        });
+        const empty = snapshot();
+        if (path2 === '/state') return Response.json({ ...release, profile: 'app-base', empty });
+        await mount.batch(app);
+        const active = snapshot();
+        await ctx.loader.update('example-capability', { disabled: true });
+        await ctx.loader.await();
+        const suspended = snapshot();
+        await ctx.loader.update('example-capability', { disabled: false });
+        await ctx.loader.await();
+        const restored = snapshot();
+        for (const { id } of [...app].reverse()) {
+          const fiber = ctx.loader.resolve(id).fiber;
+          ctx.loader.remove(id);
+          await fiber?.dispose();
+        }
+        await ctx.loader.await();
+        const removed = snapshot();
+        return Response.json({ ...release, profile: 'app-base', empty, active, suspended, restored, removed });
+      } finally {
+        await ctx.fiber.dispose();
+      }
+    },
+  };
+}
+
+const base_entry_default = createAppBaseWorker({ version: ${JSON.stringify(version)}, source: ${JSON.stringify(commit)} });
+export {
+  Context,
+  Service,
+  base_entry_default as default,
+  hostLoaderStatus,
+  openTrustedAppBaseContext,
+  symbols,
+};
+`;
+}
+
+function stripMachinePathComments(source: string): string {
+  return source
+    .split('\n')
+    .filter((line) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('//')) return true;
+      return !(
+        trimmed.includes('node_modules/') ||
+        trimmed.includes('/tmp/') ||
+        trimmed.includes('/home/') ||
+        trimmed.includes('/Users/') ||
+        trimmed.includes('.pnpm/')
+      );
+    })
+    .join('\n');
+}
+
+/**
+ * Deterministically distill a published npm version of `@deepseek-ai/dsh` +
+ * `@deepseek-ai/dsh-storage` + `@deepseek-ai/cordis` into `vendor/dsh-kernel/<version>/`
+ * without requiring a local private upstream Git clone.
+ */
+export function distillFromNpmPackages(opts: NpmDistillOptions): NpmDistillResult {
+  const version = opts.version.trim();
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
+    throw new Error(`distillFromNpmPackages: invalid version "${version}"`);
+  }
+  const outDir = resolve(opts.outDir ?? join(DEFAULT_VENDOR_ROOT, version));
+  const sourcesPath = resolve(opts.sourcesPath ?? DEFAULT_SOURCES_PATH);
+
+  let tempStageDir: string | null = null;
+  let resolveBaseDir: string;
+  try {
+    if (opts.packageRootDir !== undefined) {
+      resolveBaseDir = resolve(opts.packageRootDir);
+    } else {
+      tempStageDir = mkdtempSync(join(tmpdir(), `dsh-npm-distill-${version}-`));
+      const pkg = {
+        name: 'dsh-npm-distill-stage',
+        private: true,
+        type: 'module',
+        dependencies: {
+          '@deepseek-ai/dsh': version,
+          '@deepseek-ai/dsh-storage': version,
+        },
+      };
+      writeFileSync(join(tempStageDir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
+      const install = spawnSync('npm', ['install', '--no-audit', '--no-fund', '--silent'], {
+        cwd: tempStageDir,
+        encoding: 'utf8',
+      });
+      if (install.status !== 0) {
+        throw new Error(`npm install failed for @deepseek-ai/dsh@${version}: ${install.stderr || install.stdout}`);
+      }
+      resolveBaseDir = tempStageDir;
+    }
+
+    const stageReq = createRequire(join(resolveBaseDir, 'package.json'));
+    const dshPkgPath = stageReq.resolve('@deepseek-ai/dsh/package.json');
+    const dshDir = dirname(dshPkgPath);
+    const dshPkgBytes = readFileSync(dshPkgPath);
+    const dshPkgParsed = JSON.parse(dshPkgBytes.toString('utf8')) as { version?: unknown };
+    if (dshPkgParsed.version !== version) {
+      throw new Error(`Expected @deepseek-ai/dsh@${version}, resolved ${String(dshPkgParsed.version)}`);
+    }
+    const storagePkgPath = stageReq.resolve('@deepseek-ai/dsh-storage/package.json');
+    const storageDir = dirname(storagePkgPath);
+    const dshReq = createRequire(dshPkgPath);
+    const cordisDir = dirname(dshReq.resolve('@deepseek-ai/cordis/package.json'));
+
+    const sdkSha256 = digestBytes(dshPkgBytes);
+    const commit = createHash('sha256')
+      .update(`dsh-npm-release:${version}:${sdkSha256}`)
+      .digest('hex')
+      .slice(0, 40);
+    const upstreamTag = `dsh-v${version}`;
+
+    const entrySource = buildAppBaseEntrySource(version, commit);
+    const built = esbuild.buildSync({
+      stdin: {
+        contents: entrySource,
+        resolveDir: dshDir,
+        sourcefile: 'app-base.entry.mjs',
+        loader: 'js',
+      },
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      target: 'es2024',
+      conditions: ['workerd', 'worker'],
+      external: ['node:*', 'cloudflare:*'],
+      legalComments: 'none',
+      banner: {
+        js: "import {createRequire as nodeRequire} from 'node:module';const require=nodeRequire('/bundle/app-base.mjs');",
+      },
+      write: false,
+    });
+    const rawCode = built.outputFiles?.[0]?.text;
+    if (typeof rawCode !== 'string' || rawCode.length === 0) {
+      throw new Error(`esbuild emitted empty base.mjs for ${version}`);
+    }
+    const baseText = `${stripMachinePathComments(rawCode).trimEnd()}\n`;
+    for (const marker of FORBIDDEN_PATH_MARKERS) {
+      if (baseText.includes(marker)) {
+        throw new Error(`Distilled base.mjs for ${version} contains forbidden local path marker "${marker}"`);
+      }
+    }
+    if (baseText.includes('/tmp/')) {
+      throw new Error(`Distilled base.mjs for ${version} contains temporary path marker "/tmp/"`);
+    }
+    const baseBytes = Buffer.from(baseText, 'utf8');
+    const baseSha256 = digestBytes(baseBytes);
+    assertNotSdkDigest(baseSha256, sdkSha256, `npm-distill(${version}):base.mjs`);
+
+    const matchStr = 'createRequire(import.meta.url)';
+    const replacementStr = 'createRequire(import.meta.url || "file:///dsh-kernel-base.js")';
+    const matchCount = baseText.split(matchStr).length - 1;
+    const cfTargetSpec: TargetTransformSpec =
+      matchCount >= 1
+        ? {
+            targetHost: 'cloudflare-workers',
+            moduleName: 'dsh-kernel-base.js',
+            outputPath: 'targets/cloudflare-workers/dsh-kernel-base.js',
+            transformId: 'workerd-import-meta-url-fallback-v1',
+            params: {
+              match: matchStr,
+              replacement: replacementStr,
+              expectedMatchCount: matchCount,
+            },
+            expectedSha256: digestBytes(Buffer.from(baseText.split(matchStr).join(replacementStr), 'utf8')),
+            expectedByteSize: Buffer.byteLength(baseText.split(matchStr).join(replacementStr), 'utf8'),
+          }
+        : {
+            targetHost: 'cloudflare-workers',
+            moduleName: 'dsh-kernel-base.js',
+            outputPath: 'targets/cloudflare-workers/dsh-kernel-base.js',
+            transformId: 'identity-v1',
+            params: {},
+            expectedSha256: baseSha256,
+            expectedByteSize: baseBytes.byteLength,
+          };
+    const cfTargetBytes = applyTargetTransform(baseBytes, cfTargetSpec, sdkSha256);
+
+    const tauriTargetSpec: TargetTransformSpec = {
+      targetHost: 'tauri-desktop',
+      moduleName: 'dsh-kernel-base.js',
+      outputPath: 'targets/tauri-desktop/dsh-kernel-base.js',
+      transformId: 'identity-v1',
+      params: {},
+      expectedSha256: baseSha256,
+      expectedByteSize: baseBytes.byteLength,
+    };
+    const tauriTargetBytes = applyTargetTransform(baseBytes, tauriTargetSpec, sdkSha256);
+
+    const storageFileNames = ['backend.ts', 'error.ts', 'index.ts', 'registry.ts'];
+    const storageFiles: UpstreamFileSpec[] = [];
+    const plannedWrites = new Map<string, Buffer>([
+      ['base.mjs', baseBytes],
+      [cfTargetSpec.outputPath, cfTargetBytes],
+      [tauriTargetSpec.outputPath, tauriTargetBytes],
+    ]);
+
+    for (const fileName of storageFileNames) {
+      const absPath = join(storageDir, 'src', fileName);
+      const buf = readFileSync(absPath);
+      const outputPath = `storage/src/${fileName}`;
+      plannedWrites.set(outputPath, buf);
+      storageFiles.push({
+        upstreamPath: `packages/storage/storage/src/${fileName}`,
+        outputPath,
+        gitBlob: gitBlobOid(buf),
+        sha256: digestBytes(buf),
+        byteSize: buf.byteLength,
+      });
+    }
+
+    const cordisLicBytes = readFileSync(join(cordisDir, 'LICENSE'));
+    const dshLicBytes = readFileSync(join(dshDir, 'LICENSE'));
+    const thirdPartyPath = join(dshDir, 'THIRD_PARTY_NOTICES.md');
+    const thirdPartyBytes = existsSync(thirdPartyPath)
+      ? readFileSync(thirdPartyPath)
+      : Buffer.from(
+          `# Third-Party Notices (DeepSeek Harness ${version})\n\n` +
+            `## @deepseek-ai/dsh\n\n${dshLicBytes.toString('utf8').trim()}\n\n` +
+            `## @deepseek-ai/cordis\n\n${cordisLicBytes.toString('utf8').trim()}\n`,
+          'utf8',
+        );
+
+    const licenses: UpstreamLicenseSpec[] = [
+      {
+        name: 'Cordis / Cosmokit / Loader / Group (MIT, Shigma)',
+        upstreamPath: 'vendor/cordis/LICENSE',
+        outputPath: 'licenses/UPSTREAM-CORDIS-LICENSE',
+        gitBlob: gitBlobOid(cordisLicBytes),
+        sha256: digestBytes(cordisLicBytes),
+        byteSize: cordisLicBytes.byteLength,
+        appliesTo: ['base.mjs', 'targets/*'],
+      },
+      {
+        name: 'DeepSeek Harness (MIT)',
+        upstreamPath: 'LICENSE',
+        outputPath: 'licenses/UPSTREAM-DSH-LICENSE',
+        gitBlob: gitBlobOid(dshLicBytes),
+        sha256: digestBytes(dshLicBytes),
+        byteSize: dshLicBytes.byteLength,
+        appliesTo: ['base.mjs', 'storage/src/*', 'targets/*'],
+      },
+      {
+        name: 'DeepSeek Harness Third-Party Notices',
+        upstreamPath: 'THIRD_PARTY_NOTICES.md',
+        outputPath: 'licenses/UPSTREAM-THIRD_PARTY_NOTICES.md',
+        gitBlob: gitBlobOid(thirdPartyBytes),
+        sha256: digestBytes(thirdPartyBytes),
+        byteSize: thirdPartyBytes.byteLength,
+        appliesTo: ['base.mjs', 'storage/src/*', 'targets/*'],
+      },
+    ];
+    plannedWrites.set('licenses/UPSTREAM-CORDIS-LICENSE', cordisLicBytes);
+    plannedWrites.set('licenses/UPSTREAM-DSH-LICENSE', dshLicBytes);
+    plannedWrites.set('licenses/UPSTREAM-THIRD_PARTY_NOTICES.md', thirdPartyBytes);
+
+    const releaseSpec: DistillReleaseSpec = {
+      version,
+      upstreamTag,
+      commit,
+      pluginInterfaceVersion: 1,
+      sdkSha256,
+      kernelBase: {
+        outputPath: 'base.mjs',
+        sha256: baseSha256,
+        byteSize: baseBytes.byteLength,
+        exports: ['Context', 'Service', 'default', 'hostLoaderStatus', 'openTrustedAppBaseContext', 'symbols'],
+        includedUpstreamPaths: ['vendor/cosmokit/', 'vendor/cordis/', 'vendor/loader/', 'vendor/group/'],
+        excludedCategories: [
+          'packages/dsh/',
+          'packages/dsh-plugins/',
+          'packages/frontend/',
+          'packages/api/',
+          'packages/landing/',
+          'packages/chat/',
+          'packages/billing-portal/',
+          'platform-metering',
+          'client-runtime',
+        ],
+        generationParams: {
+          conditions: ['workerd', 'worker'],
+          external: ['node:*', 'cloudflare:*'],
+          format: 'esm',
+          platform: 'neutral',
+          sourceMode: 'npm-deterministic',
+          target: 'es2024',
+          trustedContext: true,
+        },
+      },
+      storagePackage: {
+        packageName: '@deepseek-ai/dsh-storage',
+        upstreamBaseDir: 'packages/storage/storage',
+        files: storageFiles,
+      },
+      licenses,
+      targets: {
+        'cloudflare-workers': cfTargetSpec,
+        'tauri-desktop': tauriTargetSpec,
+      },
+    };
+
+    const sources = loadDistillSources(sourcesPath);
+    const updatedSources: DistillSourcesFile = {
+      ...sources,
+      releases: {
+        ...sources.releases,
+        [version]: releaseSpec,
+      },
+    };
+
+    const manifest = buildManifest(updatedSources, releaseSpec);
+    const manifestText = deterministicPrettyJson(manifest);
+    for (const marker of FORBIDDEN_PATH_MARKERS) {
+      if (manifestText.includes(marker)) {
+        throw new Error(`Refusing to emit MANIFEST.json containing local path marker "${marker}"`);
+      }
+    }
+    const manifestBuf = Buffer.from(manifestText, 'utf8');
+    plannedWrites.set('MANIFEST.json', manifestBuf);
+
+    mkdirSync(outDir, { recursive: true });
+    for (const relPath of [...plannedWrites.keys()].sort()) {
+      const buf = plannedWrites.get(relPath)!;
+      const absPath = join(outDir, relPath);
+      mkdirSync(dirname(absPath), { recursive: true });
+      writeFileSync(absPath, buf);
+    }
+
+    if (opts.updateSources) {
+      writeFileSync(sourcesPath, deterministicPrettyJson(updatedSources), 'utf8');
+    }
+
+    return {
+      version,
+      upstreamTag,
+      commit,
+      sdkSha256,
+      runtimeArtifactSha256: baseSha256,
+      byteSize: baseBytes.byteLength,
+      cfExecutionSha256: cfTargetSpec.expectedSha256,
+      cfByteSize: cfTargetSpec.expectedByteSize,
+      outDir,
+      manifestSha256: digestBytes(manifestBuf),
+    };
+  } finally {
+    if (tempStageDir !== null) {
+      rmSync(tempStageDir, { recursive: true, force: true });
+    }
+  }
 }

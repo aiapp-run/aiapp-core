@@ -1,36 +1,9 @@
 {
-  "schemaVersion": 1,
-  "upstream": {
-    "name": "DeepSeek Harness (dsh)",
-    "repository": "https://github.com/deepseek-ai/dsh",
-    "license": "MIT",
-    "copyright": "Copyright (c) 2026 DeepSeek"
-  },
   "releases": {
     "0.2.2-rc.4": {
-      "version": "0.2.2-rc.4",
-      "upstreamTag": "dsh-v0.2.2-rc.4",
       "commit": "3f321d32bfe382212a8ed8785c1d47a5a300aa23",
-      "pluginInterfaceVersion": 1,
-      "sdkSha256": "sha256:007ab5b09cfd0b4b361d89025af8d934b4887dd6e4d21ee2183cb6f3f51154b1",
       "kernelBase": {
-        "outputPath": "base.mjs",
-        "sha256": "sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8",
         "byteSize": 109798,
-        "exports": [
-          "Context",
-          "Service",
-          "default",
-          "hostLoaderStatus",
-          "openTrustedAppBaseContext",
-          "symbols"
-        ],
-        "includedUpstreamPaths": [
-          "vendor/cosmokit/",
-          "vendor/cordis/",
-          "vendor/loader/",
-          "vendor/group/"
-        ],
         "excludedCategories": [
           "packages/dsh/",
           "packages/dsh-plugins/",
@@ -42,10 +15,15 @@
           "platform-metering",
           "client-runtime"
         ],
+        "exports": [
+          "Context",
+          "Service",
+          "default",
+          "hostLoaderStatus",
+          "openTrustedAppBaseContext",
+          "symbols"
+        ],
         "generationParams": {
-          "format": "esm",
-          "platform": "neutral",
-          "target": "es2024",
           "conditions": [
             "workerd",
             "worker"
@@ -54,281 +32,426 @@
             "node:*",
             "cloudflare:*"
           ],
+          "format": "esm",
+          "platform": "neutral",
+          "target": "es2024",
           "trustedContext": true
-        }
-      },
-      "storagePackage": {
-        "packageName": "@deepseek-ai/dsh-storage",
-        "upstreamBaseDir": "packages/storage/storage/src",
-        "files": [
-          {
-            "upstreamPath": "packages/storage/storage/src/backend.ts",
-            "outputPath": "storage/src/backend.ts",
-            "gitBlob": "6304438155a7f2f6e3f443ae1be468236ea9b651",
-            "sha256": "sha256:481bb98faf36815bd5cf19923909c4754ea9fffc28085c69a5c22c5ddd7acd92",
-            "byteSize": 8027
-          },
-          {
-            "upstreamPath": "packages/storage/storage/src/error.ts",
-            "outputPath": "storage/src/error.ts",
-            "gitBlob": "90065fa90ee5b34919cc234e308c311d5bf71480",
-            "sha256": "sha256:f1c2df2f3b214cb015bfe123785786782f185f39f27450e332ef7f6886e4fb2e",
-            "byteSize": 954
-          },
-          {
-            "upstreamPath": "packages/storage/storage/src/index.ts",
-            "outputPath": "storage/src/index.ts",
-            "gitBlob": "9344558e098227ec6301a7ffdcf27b8a5590ca5e",
-            "sha256": "sha256:007fd253361aba1f65b0e846a58ebf5f4ae29e5c834ccc3732b1977cc2c78c6b",
-            "byteSize": 3512
-          },
-          {
-            "upstreamPath": "packages/storage/storage/src/registry.ts",
-            "outputPath": "storage/src/registry.ts",
-            "gitBlob": "136cecc2271ab5866a4cedc2be14ffbca800942b",
-            "sha256": "sha256:c8f5005c8a8b3376743b0bac3f5ec8861df9a68da916b6064ce73246852e7fae",
-            "byteSize": 2005
-          }
-        ]
+        },
+        "includedUpstreamPaths": [
+          "vendor/cosmokit/",
+          "vendor/cordis/",
+          "vendor/loader/",
+          "vendor/group/"
+        ],
+        "outputPath": "base.mjs",
+        "sha256": "sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8"
       },
       "licenses": [
         {
-          "name": "DeepSeek Harness (MIT)",
-          "upstreamPath": "LICENSE",
-          "outputPath": "licenses/UPSTREAM-DSH-LICENSE",
-          "gitBlob": "c1f7a78e89e4e4dc7b86664c3b3c76eb5eee1785",
-          "sha256": "sha256:ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be",
+          "appliesTo": [
+            "base.mjs",
+            "storage/src/*",
+            "targets/*"
+          ],
           "byteSize": 1065,
-          "appliesTo": [
-            "base.mjs",
-            "storage/src/*",
-            "targets/*"
-          ]
+          "gitBlob": "c1f7a78e89e4e4dc7b86664c3b3c76eb5eee1785",
+          "name": "DeepSeek Harness (MIT)",
+          "outputPath": "licenses/UPSTREAM-DSH-LICENSE",
+          "sha256": "sha256:ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be",
+          "upstreamPath": "LICENSE"
         },
         {
-          "name": "Cordis / Cosmokit / Loader / Group (MIT, Shigma)",
-          "upstreamPath": "vendor/cordis/LICENSE",
-          "outputPath": "licenses/UPSTREAM-CORDIS-LICENSE",
-          "gitBlob": "9fdec8c979b135b9433ad31949828f42a8eaa8a6",
-          "sha256": "sha256:034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7",
+          "appliesTo": [
+            "base.mjs",
+            "targets/*"
+          ],
           "byteSize": 1071,
-          "appliesTo": [
-            "base.mjs",
-            "targets/*"
-          ]
+          "gitBlob": "9fdec8c979b135b9433ad31949828f42a8eaa8a6",
+          "name": "Cordis / Cosmokit / Loader / Group (MIT, Shigma)",
+          "outputPath": "licenses/UPSTREAM-CORDIS-LICENSE",
+          "sha256": "sha256:034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7",
+          "upstreamPath": "vendor/cordis/LICENSE"
         },
         {
-          "name": "DeepSeek Harness Third-Party Notices",
-          "upstreamPath": "THIRD_PARTY_NOTICES.md",
-          "outputPath": "licenses/UPSTREAM-THIRD_PARTY_NOTICES.md",
-          "gitBlob": "c38e1a3cead980111422dd79a70f210f440a722a",
-          "sha256": "sha256:4bd8832885ca31daf3e480fb950b9e849446438c0089b05fab67d6c2673fa2ef",
-          "byteSize": 26763,
           "appliesTo": [
             "base.mjs",
             "storage/src/*",
             "targets/*"
-          ]
+          ],
+          "byteSize": 26763,
+          "gitBlob": "c38e1a3cead980111422dd79a70f210f440a722a",
+          "name": "DeepSeek Harness Third-Party Notices",
+          "outputPath": "licenses/UPSTREAM-THIRD_PARTY_NOTICES.md",
+          "sha256": "sha256:4bd8832885ca31daf3e480fb950b9e849446438c0089b05fab67d6c2673fa2ef",
+          "upstreamPath": "THIRD_PARTY_NOTICES.md"
         }
       ],
+      "pluginInterfaceVersion": 1,
+      "sdkSha256": "sha256:007ab5b09cfd0b4b361d89025af8d934b4887dd6e4d21ee2183cb6f3f51154b1",
+      "storagePackage": {
+        "files": [
+          {
+            "byteSize": 8027,
+            "gitBlob": "6304438155a7f2f6e3f443ae1be468236ea9b651",
+            "outputPath": "storage/src/backend.ts",
+            "sha256": "sha256:481bb98faf36815bd5cf19923909c4754ea9fffc28085c69a5c22c5ddd7acd92",
+            "upstreamPath": "packages/storage/storage/src/backend.ts"
+          },
+          {
+            "byteSize": 954,
+            "gitBlob": "90065fa90ee5b34919cc234e308c311d5bf71480",
+            "outputPath": "storage/src/error.ts",
+            "sha256": "sha256:f1c2df2f3b214cb015bfe123785786782f185f39f27450e332ef7f6886e4fb2e",
+            "upstreamPath": "packages/storage/storage/src/error.ts"
+          },
+          {
+            "byteSize": 3512,
+            "gitBlob": "9344558e098227ec6301a7ffdcf27b8a5590ca5e",
+            "outputPath": "storage/src/index.ts",
+            "sha256": "sha256:007fd253361aba1f65b0e846a58ebf5f4ae29e5c834ccc3732b1977cc2c78c6b",
+            "upstreamPath": "packages/storage/storage/src/index.ts"
+          },
+          {
+            "byteSize": 2005,
+            "gitBlob": "136cecc2271ab5866a4cedc2be14ffbca800942b",
+            "outputPath": "storage/src/registry.ts",
+            "sha256": "sha256:c8f5005c8a8b3376743b0bac3f5ec8861df9a68da916b6064ce73246852e7fae",
+            "upstreamPath": "packages/storage/storage/src/registry.ts"
+          }
+        ],
+        "packageName": "@deepseek-ai/dsh-storage",
+        "upstreamBaseDir": "packages/storage/storage/src"
+      },
       "targets": {
         "cloudflare-workers": {
-          "targetHost": "cloudflare-workers",
+          "expectedByteSize": 109830,
+          "expectedSha256": "sha256:fb43d3e430eab36164b1620931dd05000c09055c02f3a64499d6cab0028e8e1a",
           "moduleName": "dsh-kernel-base.js",
           "outputPath": "targets/cloudflare-workers/dsh-kernel-base.js",
-          "transformId": "workerd-import-meta-url-fallback-v1",
           "params": {
+            "expectedMatchCount": 1,
             "match": "createRequire(import.meta.url)",
-            "replacement": "createRequire(import.meta.url || \"file:///dsh-kernel-base.js\")",
-            "expectedMatchCount": 1
+            "replacement": "createRequire(import.meta.url || \"file:///dsh-kernel-base.js\")"
           },
-          "expectedSha256": "sha256:fb43d3e430eab36164b1620931dd05000c09055c02f3a64499d6cab0028e8e1a",
-          "expectedByteSize": 109830
+          "targetHost": "cloudflare-workers",
+          "transformId": "workerd-import-meta-url-fallback-v1"
         },
         "tauri-desktop": {
-          "targetHost": "tauri-desktop",
+          "expectedByteSize": 109798,
+          "expectedSha256": "sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8",
           "moduleName": "dsh-kernel-base.js",
           "outputPath": "targets/tauri-desktop/dsh-kernel-base.js",
-          "transformId": "identity-v1",
           "params": {},
-          "expectedSha256": "sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8",
-          "expectedByteSize": 109798
+          "targetHost": "tauri-desktop",
+          "transformId": "identity-v1"
         }
-      }
+      },
+      "upstreamTag": "dsh-v0.2.2-rc.4",
+      "version": "0.2.2-rc.4"
     },
     "0.2.2-rc.5": {
-      "version": "0.2.2-rc.5",
-      "upstreamTag": "dsh-v0.2.2-rc.5",
       "commit": "9c2670d3bce5275e0d1610272958121af87787bb",
+      "kernelBase": {
+        "byteSize": 109798,
+        "excludedCategories": [
+          "packages/dsh/",
+          "packages/dsh-plugins/",
+          "packages/frontend/",
+          "packages/api/",
+          "packages/landing/",
+          "packages/chat/",
+          "packages/billing-portal/",
+          "platform-metering",
+          "client-runtime"
+        ],
+        "exports": [
+          "Context",
+          "Service",
+          "default",
+          "hostLoaderStatus",
+          "openTrustedAppBaseContext",
+          "symbols"
+        ],
+        "generationParams": {
+          "conditions": [
+            "workerd",
+            "worker"
+          ],
+          "external": [
+            "node:*",
+            "cloudflare:*"
+          ],
+          "format": "esm",
+          "platform": "neutral",
+          "target": "es2024",
+          "trustedContext": true
+        },
+        "includedUpstreamPaths": [
+          "vendor/cosmokit/",
+          "vendor/cordis/",
+          "vendor/loader/",
+          "vendor/group/"
+        ],
+        "outputPath": "base.mjs",
+        "sha256": "sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8"
+      },
+      "licenses": [
+        {
+          "appliesTo": [
+            "base.mjs",
+            "storage/src/*",
+            "targets/*"
+          ],
+          "byteSize": 1065,
+          "gitBlob": "c1f7a78e89e4e4dc7b86664c3b3c76eb5eee1785",
+          "name": "DeepSeek Harness (MIT)",
+          "outputPath": "licenses/UPSTREAM-DSH-LICENSE",
+          "sha256": "sha256:ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be",
+          "upstreamPath": "LICENSE"
+        },
+        {
+          "appliesTo": [
+            "base.mjs",
+            "targets/*"
+          ],
+          "byteSize": 1071,
+          "gitBlob": "9fdec8c979b135b9433ad31949828f42a8eaa8a6",
+          "name": "Cordis / Cosmokit / Loader / Group (MIT, Shigma)",
+          "outputPath": "licenses/UPSTREAM-CORDIS-LICENSE",
+          "sha256": "sha256:034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7",
+          "upstreamPath": "vendor/cordis/LICENSE"
+        },
+        {
+          "appliesTo": [
+            "base.mjs",
+            "storage/src/*",
+            "targets/*"
+          ],
+          "byteSize": 26763,
+          "gitBlob": "c38e1a3cead980111422dd79a70f210f440a722a",
+          "name": "DeepSeek Harness Third-Party Notices",
+          "outputPath": "licenses/UPSTREAM-THIRD_PARTY_NOTICES.md",
+          "sha256": "sha256:4bd8832885ca31daf3e480fb950b9e849446438c0089b05fab67d6c2673fa2ef",
+          "upstreamPath": "THIRD_PARTY_NOTICES.md"
+        }
+      ],
       "pluginInterfaceVersion": 1,
       "sdkSha256": "sha256:007ab5b09cfd0b4b361d89025af8d934b4887dd6e4d21ee2183cb6f3f51154b1",
-      "kernelBase": {
-        "outputPath": "base.mjs",
-        "sha256": "sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8",
-        "byteSize": 109798,
-        "exports": [
-          "Context",
-          "Service",
-          "default",
-          "hostLoaderStatus",
-          "openTrustedAppBaseContext",
-          "symbols"
-        ],
-        "includedUpstreamPaths": [
-          "vendor/cosmokit/",
-          "vendor/cordis/",
-          "vendor/loader/",
-          "vendor/group/"
-        ],
-        "excludedCategories": [
-          "packages/dsh/",
-          "packages/dsh-plugins/",
-          "packages/frontend/",
-          "packages/api/",
-          "packages/landing/",
-          "packages/chat/",
-          "packages/billing-portal/",
-          "platform-metering",
-          "client-runtime"
-        ],
-        "generationParams": {
-          "format": "esm",
-          "platform": "neutral",
-          "target": "es2024",
-          "conditions": [
-            "workerd",
-            "worker"
-          ],
-          "external": [
-            "node:*",
-            "cloudflare:*"
-          ],
-          "trustedContext": true
-        }
-      },
       "storagePackage": {
-        "packageName": "@deepseek-ai/dsh-storage",
-        "upstreamBaseDir": "packages/storage/storage/src",
         "files": [
           {
-            "upstreamPath": "packages/storage/storage/src/backend.ts",
-            "outputPath": "storage/src/backend.ts",
+            "byteSize": 8027,
             "gitBlob": "6304438155a7f2f6e3f443ae1be468236ea9b651",
+            "outputPath": "storage/src/backend.ts",
             "sha256": "sha256:481bb98faf36815bd5cf19923909c4754ea9fffc28085c69a5c22c5ddd7acd92",
-            "byteSize": 8027
+            "upstreamPath": "packages/storage/storage/src/backend.ts"
           },
           {
-            "upstreamPath": "packages/storage/storage/src/error.ts",
-            "outputPath": "storage/src/error.ts",
+            "byteSize": 954,
             "gitBlob": "90065fa90ee5b34919cc234e308c311d5bf71480",
+            "outputPath": "storage/src/error.ts",
             "sha256": "sha256:f1c2df2f3b214cb015bfe123785786782f185f39f27450e332ef7f6886e4fb2e",
-            "byteSize": 954
+            "upstreamPath": "packages/storage/storage/src/error.ts"
           },
           {
-            "upstreamPath": "packages/storage/storage/src/index.ts",
-            "outputPath": "storage/src/index.ts",
+            "byteSize": 3512,
             "gitBlob": "9344558e098227ec6301a7ffdcf27b8a5590ca5e",
+            "outputPath": "storage/src/index.ts",
             "sha256": "sha256:007fd253361aba1f65b0e846a58ebf5f4ae29e5c834ccc3732b1977cc2c78c6b",
-            "byteSize": 3512
+            "upstreamPath": "packages/storage/storage/src/index.ts"
           },
           {
-            "upstreamPath": "packages/storage/storage/src/registry.ts",
-            "outputPath": "storage/src/registry.ts",
+            "byteSize": 2005,
             "gitBlob": "136cecc2271ab5866a4cedc2be14ffbca800942b",
+            "outputPath": "storage/src/registry.ts",
             "sha256": "sha256:c8f5005c8a8b3376743b0bac3f5ec8861df9a68da916b6064ce73246852e7fae",
-            "byteSize": 2005
+            "upstreamPath": "packages/storage/storage/src/registry.ts"
           }
-        ]
+        ],
+        "packageName": "@deepseek-ai/dsh-storage",
+        "upstreamBaseDir": "packages/storage/storage/src"
       },
-      "licenses": [
-        {
-          "name": "DeepSeek Harness (MIT)",
-          "upstreamPath": "LICENSE",
-          "outputPath": "licenses/UPSTREAM-DSH-LICENSE",
-          "gitBlob": "c1f7a78e89e4e4dc7b86664c3b3c76eb5eee1785",
-          "sha256": "sha256:ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be",
-          "byteSize": 1065,
-          "appliesTo": [
-            "base.mjs",
-            "storage/src/*",
-            "targets/*"
-          ]
-        },
-        {
-          "name": "Cordis / Cosmokit / Loader / Group (MIT, Shigma)",
-          "upstreamPath": "vendor/cordis/LICENSE",
-          "outputPath": "licenses/UPSTREAM-CORDIS-LICENSE",
-          "gitBlob": "9fdec8c979b135b9433ad31949828f42a8eaa8a6",
-          "sha256": "sha256:034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7",
-          "byteSize": 1071,
-          "appliesTo": [
-            "base.mjs",
-            "targets/*"
-          ]
-        },
-        {
-          "name": "DeepSeek Harness Third-Party Notices",
-          "upstreamPath": "THIRD_PARTY_NOTICES.md",
-          "outputPath": "licenses/UPSTREAM-THIRD_PARTY_NOTICES.md",
-          "gitBlob": "c38e1a3cead980111422dd79a70f210f440a722a",
-          "sha256": "sha256:4bd8832885ca31daf3e480fb950b9e849446438c0089b05fab67d6c2673fa2ef",
-          "byteSize": 26763,
-          "appliesTo": [
-            "base.mjs",
-            "storage/src/*",
-            "targets/*"
-          ]
-        }
-      ],
       "targets": {
         "cloudflare-workers": {
-          "targetHost": "cloudflare-workers",
+          "expectedByteSize": 109830,
+          "expectedSha256": "sha256:fb43d3e430eab36164b1620931dd05000c09055c02f3a64499d6cab0028e8e1a",
           "moduleName": "dsh-kernel-base.js",
           "outputPath": "targets/cloudflare-workers/dsh-kernel-base.js",
-          "transformId": "workerd-import-meta-url-fallback-v1",
           "params": {
+            "expectedMatchCount": 1,
             "match": "createRequire(import.meta.url)",
-            "replacement": "createRequire(import.meta.url || \"file:///dsh-kernel-base.js\")",
-            "expectedMatchCount": 1
+            "replacement": "createRequire(import.meta.url || \"file:///dsh-kernel-base.js\")"
           },
-          "expectedSha256": "sha256:fb43d3e430eab36164b1620931dd05000c09055c02f3a64499d6cab0028e8e1a",
-          "expectedByteSize": 109830
+          "targetHost": "cloudflare-workers",
+          "transformId": "workerd-import-meta-url-fallback-v1"
         },
         "tauri-desktop": {
-          "targetHost": "tauri-desktop",
+          "expectedByteSize": 109798,
+          "expectedSha256": "sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8",
           "moduleName": "dsh-kernel-base.js",
           "outputPath": "targets/tauri-desktop/dsh-kernel-base.js",
-          "transformId": "identity-v1",
           "params": {},
-          "expectedSha256": "sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8",
-          "expectedByteSize": 109798
+          "targetHost": "tauri-desktop",
+          "transformId": "identity-v1"
         }
-      }
+      },
+      "upstreamTag": "dsh-v0.2.2-rc.5",
+      "version": "0.2.2-rc.5"
     },
     "0.3.0-rc.2": {
-      "version": "0.3.0-rc.2",
-      "upstreamTag": "dsh-v0.3.0-rc.2",
-      "commit": "0300000000000000000000000000000000000002",
+      "commit": "e2fa19e0b3e42e690f3196f51829b4222fcaa77f",
+      "kernelBase": {
+        "byteSize": 118505,
+        "excludedCategories": [
+          "packages/dsh/",
+          "packages/dsh-plugins/",
+          "packages/frontend/",
+          "packages/api/",
+          "packages/landing/",
+          "packages/chat/",
+          "packages/billing-portal/",
+          "platform-metering",
+          "client-runtime"
+        ],
+        "exports": [
+          "Context",
+          "Service",
+          "default",
+          "hostLoaderStatus",
+          "openTrustedAppBaseContext",
+          "symbols"
+        ],
+        "generationParams": {
+          "conditions": [
+            "workerd",
+            "worker"
+          ],
+          "external": [
+            "node:*",
+            "cloudflare:*"
+          ],
+          "format": "esm",
+          "platform": "neutral",
+          "sourceMode": "npm-deterministic",
+          "target": "es2024",
+          "trustedContext": true
+        },
+        "includedUpstreamPaths": [
+          "vendor/cosmokit/",
+          "vendor/cordis/",
+          "vendor/loader/",
+          "vendor/group/"
+        ],
+        "outputPath": "base.mjs",
+        "sha256": "sha256:03fecf83b699e189f0d51c4f86f9ca8ce7111c4bdd027b3a85e9ca2fcf6e85c1"
+      },
+      "licenses": [
+        {
+          "appliesTo": [
+            "base.mjs",
+            "targets/*"
+          ],
+          "byteSize": 1071,
+          "gitBlob": "9fdec8c979b135b9433ad31949828f42a8eaa8a6",
+          "name": "Cordis / Cosmokit / Loader / Group (MIT, Shigma)",
+          "outputPath": "licenses/UPSTREAM-CORDIS-LICENSE",
+          "sha256": "sha256:034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7",
+          "upstreamPath": "vendor/cordis/LICENSE"
+        },
+        {
+          "appliesTo": [
+            "base.mjs",
+            "storage/src/*",
+            "targets/*"
+          ],
+          "byteSize": 1065,
+          "gitBlob": "c1f7a78e89e4e4dc7b86664c3b3c76eb5eee1785",
+          "name": "DeepSeek Harness (MIT)",
+          "outputPath": "licenses/UPSTREAM-DSH-LICENSE",
+          "sha256": "sha256:ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be",
+          "upstreamPath": "LICENSE"
+        },
+        {
+          "appliesTo": [
+            "base.mjs",
+            "storage/src/*",
+            "targets/*"
+          ],
+          "byteSize": 2235,
+          "gitBlob": "716c2b1f64c9b3615ee3c9a1563b28e61fffda76",
+          "name": "DeepSeek Harness Third-Party Notices",
+          "outputPath": "licenses/UPSTREAM-THIRD_PARTY_NOTICES.md",
+          "sha256": "sha256:7e88af69effffbef07c8cfa1056f25d036978391adc178cf47925d1cd3874968",
+          "upstreamPath": "THIRD_PARTY_NOTICES.md"
+        }
+      ],
       "pluginInterfaceVersion": 1,
       "sdkSha256": "sha256:362e3faa45ab8011a2fe5f2182f09fc5c508f4bcfeddc69fac1c16c75f273235",
+      "storagePackage": {
+        "files": [
+          {
+            "byteSize": 8027,
+            "gitBlob": "6304438155a7f2f6e3f443ae1be468236ea9b651",
+            "outputPath": "storage/src/backend.ts",
+            "sha256": "sha256:481bb98faf36815bd5cf19923909c4754ea9fffc28085c69a5c22c5ddd7acd92",
+            "upstreamPath": "packages/storage/storage/src/backend.ts"
+          },
+          {
+            "byteSize": 954,
+            "gitBlob": "90065fa90ee5b34919cc234e308c311d5bf71480",
+            "outputPath": "storage/src/error.ts",
+            "sha256": "sha256:f1c2df2f3b214cb015bfe123785786782f185f39f27450e332ef7f6886e4fb2e",
+            "upstreamPath": "packages/storage/storage/src/error.ts"
+          },
+          {
+            "byteSize": 3512,
+            "gitBlob": "9344558e098227ec6301a7ffdcf27b8a5590ca5e",
+            "outputPath": "storage/src/index.ts",
+            "sha256": "sha256:007fd253361aba1f65b0e846a58ebf5f4ae29e5c834ccc3732b1977cc2c78c6b",
+            "upstreamPath": "packages/storage/storage/src/index.ts"
+          },
+          {
+            "byteSize": 2005,
+            "gitBlob": "136cecc2271ab5866a4cedc2be14ffbca800942b",
+            "outputPath": "storage/src/registry.ts",
+            "sha256": "sha256:c8f5005c8a8b3376743b0bac3f5ec8861df9a68da916b6064ce73246852e7fae",
+            "upstreamPath": "packages/storage/storage/src/registry.ts"
+          }
+        ],
+        "packageName": "@deepseek-ai/dsh-storage",
+        "upstreamBaseDir": "packages/storage/storage"
+      },
+      "targets": {
+        "cloudflare-workers": {
+          "expectedByteSize": 118537,
+          "expectedSha256": "sha256:7e77725f5c2c38c56675d7291004ed1839f11c6896b8f348a4009473ad44e3c8",
+          "moduleName": "dsh-kernel-base.js",
+          "outputPath": "targets/cloudflare-workers/dsh-kernel-base.js",
+          "params": {
+            "expectedMatchCount": 1,
+            "match": "createRequire(import.meta.url)",
+            "replacement": "createRequire(import.meta.url || \"file:///dsh-kernel-base.js\")"
+          },
+          "targetHost": "cloudflare-workers",
+          "transformId": "workerd-import-meta-url-fallback-v1"
+        },
+        "tauri-desktop": {
+          "expectedByteSize": 118505,
+          "expectedSha256": "sha256:03fecf83b699e189f0d51c4f86f9ca8ce7111c4bdd027b3a85e9ca2fcf6e85c1",
+          "moduleName": "dsh-kernel-base.js",
+          "outputPath": "targets/tauri-desktop/dsh-kernel-base.js",
+          "params": {},
+          "targetHost": "tauri-desktop",
+          "transformId": "identity-v1"
+        }
+      },
+      "upstreamTag": "dsh-v0.3.0-rc.2",
+      "version": "0.3.0-rc.2"
+    },
+    "0.3.0-rc.5": {
+      "commit": "19babcd8293559806d1dc6c1c66f491b674c72b2",
       "kernelBase": {
-        "outputPath": "base.mjs",
-        "sha256": "sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8",
-        "byteSize": 109798,
-        "exports": [
-          "Context",
-          "Service",
-          "default",
-          "hostLoaderStatus",
-          "openTrustedAppBaseContext",
-          "symbols"
-        ],
-        "includedUpstreamPaths": [
-          "vendor/cosmokit/",
-          "vendor/cordis/",
-          "vendor/loader/",
-          "vendor/group/"
-        ],
+        "byteSize": 118505,
         "excludedCategories": [
           "packages/dsh/",
           "packages/dsh-plugins/",
@@ -340,10 +463,15 @@
           "platform-metering",
           "client-runtime"
         ],
+        "exports": [
+          "Context",
+          "Service",
+          "default",
+          "hostLoaderStatus",
+          "openTrustedAppBaseContext",
+          "symbols"
+        ],
         "generationParams": {
-          "format": "esm",
-          "platform": "neutral",
-          "target": "es2024",
           "conditions": [
             "workerd",
             "worker"
@@ -352,132 +480,128 @@
             "node:*",
             "cloudflare:*"
           ],
+          "format": "esm",
+          "platform": "neutral",
+          "sourceMode": "npm-deterministic",
+          "target": "es2024",
           "trustedContext": true
-        }
-      },
-      "storagePackage": {
-        "packageName": "@deepseek-ai/dsh-storage",
-        "upstreamBaseDir": "packages/storage/storage/src",
-        "files": [
-          {
-            "upstreamPath": "packages/storage/storage/src/backend.ts",
-            "outputPath": "storage/src/backend.ts",
-            "gitBlob": "6304438155a7f2f6e3f443ae1be468236ea9b651",
-            "sha256": "sha256:481bb98faf36815bd5cf19923909c4754ea9fffc28085c69a5c22c5ddd7acd92",
-            "byteSize": 8027
-          },
-          {
-            "upstreamPath": "packages/storage/storage/src/error.ts",
-            "outputPath": "storage/src/error.ts",
-            "gitBlob": "90065fa90ee5b34919cc234e308c311d5bf71480",
-            "sha256": "sha256:f1c2df2f3b214cb015bfe123785786782f185f39f27450e332ef7f6886e4fb2e",
-            "byteSize": 954
-          },
-          {
-            "upstreamPath": "packages/storage/storage/src/index.ts",
-            "outputPath": "storage/src/index.ts",
-            "gitBlob": "9344558e098227ec6301a7ffdcf27b8a5590ca5e",
-            "sha256": "sha256:007fd253361aba1f65b0e846a58ebf5f4ae29e5c834ccc3732b1977cc2c78c6b",
-            "byteSize": 3512
-          },
-          {
-            "upstreamPath": "packages/storage/storage/src/registry.ts",
-            "outputPath": "storage/src/registry.ts",
-            "gitBlob": "136cecc2271ab5866a4cedc2be14ffbca800942b",
-            "sha256": "sha256:c8f5005c8a8b3376743b0bac3f5ec8861df9a68da916b6064ce73246852e7fae",
-            "byteSize": 2005
-          }
-        ]
+        },
+        "includedUpstreamPaths": [
+          "vendor/cosmokit/",
+          "vendor/cordis/",
+          "vendor/loader/",
+          "vendor/group/"
+        ],
+        "outputPath": "base.mjs",
+        "sha256": "sha256:7674c8e542eb35db1e51d55c56f3159c050f3fb08d896fd38aaff706bdfb6412"
       },
       "licenses": [
         {
-          "name": "DeepSeek Harness (MIT)",
-          "upstreamPath": "LICENSE",
-          "outputPath": "licenses/UPSTREAM-DSH-LICENSE",
-          "gitBlob": "c1f7a78e89e4e4dc7b86664c3b3c76eb5eee1785",
-          "sha256": "sha256:ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be",
-          "byteSize": 1065,
           "appliesTo": [
             "base.mjs",
-            "storage/src/*",
             "targets/*"
-          ]
-        },
-        {
-          "name": "Cordis / Cosmokit / Loader / Group (MIT, Shigma)",
-          "upstreamPath": "vendor/cordis/LICENSE",
-          "outputPath": "licenses/UPSTREAM-CORDIS-LICENSE",
-          "gitBlob": "9fdec8c979b135b9433ad31949828f42a8eaa8a6",
-          "sha256": "sha256:034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7",
+          ],
           "byteSize": 1071,
-          "appliesTo": [
-            "base.mjs",
-            "targets/*"
-          ]
+          "gitBlob": "9fdec8c979b135b9433ad31949828f42a8eaa8a6",
+          "name": "Cordis / Cosmokit / Loader / Group (MIT, Shigma)",
+          "outputPath": "licenses/UPSTREAM-CORDIS-LICENSE",
+          "sha256": "sha256:034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7",
+          "upstreamPath": "vendor/cordis/LICENSE"
         },
         {
-          "name": "DeepSeek Harness Third-Party Notices",
-          "upstreamPath": "THIRD_PARTY_NOTICES.md",
-          "outputPath": "licenses/UPSTREAM-THIRD_PARTY_NOTICES.md",
-          "gitBlob": "c38e1a3cead980111422dd79a70f210f440a722a",
-          "sha256": "sha256:4bd8832885ca31daf3e480fb950b9e849446438c0089b05fab67d6c2673fa2ef",
-          "byteSize": 26763,
           "appliesTo": [
             "base.mjs",
             "storage/src/*",
             "targets/*"
-          ]
+          ],
+          "byteSize": 1065,
+          "gitBlob": "c1f7a78e89e4e4dc7b86664c3b3c76eb5eee1785",
+          "name": "DeepSeek Harness (MIT)",
+          "outputPath": "licenses/UPSTREAM-DSH-LICENSE",
+          "sha256": "sha256:ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be",
+          "upstreamPath": "LICENSE"
+        },
+        {
+          "appliesTo": [
+            "base.mjs",
+            "storage/src/*",
+            "targets/*"
+          ],
+          "byteSize": 2235,
+          "gitBlob": "6420180d77ba000150ca1b15b8eaedd22cfc8cc8",
+          "name": "DeepSeek Harness Third-Party Notices",
+          "outputPath": "licenses/UPSTREAM-THIRD_PARTY_NOTICES.md",
+          "sha256": "sha256:6497b06ee3bf7aa7aac97962abfd195153d8f328ddf5c67aa92f0beee206de4c",
+          "upstreamPath": "THIRD_PARTY_NOTICES.md"
         }
       ],
+      "pluginInterfaceVersion": 1,
+      "sdkSha256": "sha256:fe1647c581a684e0ed0ae5b7ac223965cf57720957a98107286a88c3d83a6399",
+      "storagePackage": {
+        "files": [
+          {
+            "byteSize": 8027,
+            "gitBlob": "6304438155a7f2f6e3f443ae1be468236ea9b651",
+            "outputPath": "storage/src/backend.ts",
+            "sha256": "sha256:481bb98faf36815bd5cf19923909c4754ea9fffc28085c69a5c22c5ddd7acd92",
+            "upstreamPath": "packages/storage/storage/src/backend.ts"
+          },
+          {
+            "byteSize": 954,
+            "gitBlob": "90065fa90ee5b34919cc234e308c311d5bf71480",
+            "outputPath": "storage/src/error.ts",
+            "sha256": "sha256:f1c2df2f3b214cb015bfe123785786782f185f39f27450e332ef7f6886e4fb2e",
+            "upstreamPath": "packages/storage/storage/src/error.ts"
+          },
+          {
+            "byteSize": 3512,
+            "gitBlob": "9344558e098227ec6301a7ffdcf27b8a5590ca5e",
+            "outputPath": "storage/src/index.ts",
+            "sha256": "sha256:007fd253361aba1f65b0e846a58ebf5f4ae29e5c834ccc3732b1977cc2c78c6b",
+            "upstreamPath": "packages/storage/storage/src/index.ts"
+          },
+          {
+            "byteSize": 2005,
+            "gitBlob": "136cecc2271ab5866a4cedc2be14ffbca800942b",
+            "outputPath": "storage/src/registry.ts",
+            "sha256": "sha256:c8f5005c8a8b3376743b0bac3f5ec8861df9a68da916b6064ce73246852e7fae",
+            "upstreamPath": "packages/storage/storage/src/registry.ts"
+          }
+        ],
+        "packageName": "@deepseek-ai/dsh-storage",
+        "upstreamBaseDir": "packages/storage/storage"
+      },
       "targets": {
         "cloudflare-workers": {
-          "targetHost": "cloudflare-workers",
+          "expectedByteSize": 118537,
+          "expectedSha256": "sha256:b49f380c39f8504f4721b5452e6cb9867dc54ffc8bfa15f6dd71fd59ee3b8f9c",
           "moduleName": "dsh-kernel-base.js",
           "outputPath": "targets/cloudflare-workers/dsh-kernel-base.js",
-          "transformId": "workerd-import-meta-url-fallback-v1",
           "params": {
+            "expectedMatchCount": 1,
             "match": "createRequire(import.meta.url)",
-            "replacement": "createRequire(import.meta.url || \"file:///dsh-kernel-base.js\")",
-            "expectedMatchCount": 1
+            "replacement": "createRequire(import.meta.url || \"file:///dsh-kernel-base.js\")"
           },
-          "expectedSha256": "sha256:fb43d3e430eab36164b1620931dd05000c09055c02f3a64499d6cab0028e8e1a",
-          "expectedByteSize": 109830
+          "targetHost": "cloudflare-workers",
+          "transformId": "workerd-import-meta-url-fallback-v1"
         },
         "tauri-desktop": {
-          "targetHost": "tauri-desktop",
+          "expectedByteSize": 118505,
+          "expectedSha256": "sha256:7674c8e542eb35db1e51d55c56f3159c050f3fb08d896fd38aaff706bdfb6412",
           "moduleName": "dsh-kernel-base.js",
           "outputPath": "targets/tauri-desktop/dsh-kernel-base.js",
-          "transformId": "identity-v1",
           "params": {},
-          "expectedSha256": "sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8",
-          "expectedByteSize": 109798
+          "targetHost": "tauri-desktop",
+          "transformId": "identity-v1"
         }
-      }
+      },
+      "upstreamTag": "dsh-v0.3.0-rc.5",
+      "version": "0.3.0-rc.5"
     },
     "0.4.0-alpha.2": {
-      "version": "0.4.0-alpha.2",
-      "upstreamTag": "dsh-v0.4.0-alpha.2",
-      "commit": "0400000000000000000000000000000000000002",
-      "pluginInterfaceVersion": 1,
-      "sdkSha256": "sha256:13eeafde3b6acc55484c054ef1d60da41b389ebf8ea24f88ab51a6c9c37f3084",
+      "commit": "f21b7cef12b0781b7fbf9c838014c4357e8c4042",
       "kernelBase": {
-        "outputPath": "base.mjs",
-        "sha256": "sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8",
-        "byteSize": 109798,
-        "exports": [
-          "Context",
-          "Service",
-          "default",
-          "hostLoaderStatus",
-          "openTrustedAppBaseContext",
-          "symbols"
-        ],
-        "includedUpstreamPaths": [
-          "vendor/cosmokit/",
-          "vendor/cordis/",
-          "vendor/loader/",
-          "vendor/group/"
-        ],
+        "byteSize": 122768,
         "excludedCategories": [
           "packages/dsh/",
           "packages/dsh-plugins/",
@@ -489,10 +613,15 @@
           "platform-metering",
           "client-runtime"
         ],
+        "exports": [
+          "Context",
+          "Service",
+          "default",
+          "hostLoaderStatus",
+          "openTrustedAppBaseContext",
+          "symbols"
+        ],
         "generationParams": {
-          "format": "esm",
-          "platform": "neutral",
-          "target": "es2024",
           "conditions": [
             "workerd",
             "worker"
@@ -501,107 +630,130 @@
             "node:*",
             "cloudflare:*"
           ],
+          "format": "esm",
+          "platform": "neutral",
+          "sourceMode": "npm-deterministic",
+          "target": "es2024",
           "trustedContext": true
-        }
-      },
-      "storagePackage": {
-        "packageName": "@deepseek-ai/dsh-storage",
-        "upstreamBaseDir": "packages/storage/storage/src",
-        "files": [
-          {
-            "upstreamPath": "packages/storage/storage/src/backend.ts",
-            "outputPath": "storage/src/backend.ts",
-            "gitBlob": "6304438155a7f2f6e3f443ae1be468236ea9b651",
-            "sha256": "sha256:481bb98faf36815bd5cf19923909c4754ea9fffc28085c69a5c22c5ddd7acd92",
-            "byteSize": 8027
-          },
-          {
-            "upstreamPath": "packages/storage/storage/src/error.ts",
-            "outputPath": "storage/src/error.ts",
-            "gitBlob": "90065fa90ee5b34919cc234e308c311d5bf71480",
-            "sha256": "sha256:f1c2df2f3b214cb015bfe123785786782f185f39f27450e332ef7f6886e4fb2e",
-            "byteSize": 954
-          },
-          {
-            "upstreamPath": "packages/storage/storage/src/index.ts",
-            "outputPath": "storage/src/index.ts",
-            "gitBlob": "9344558e098227ec6301a7ffdcf27b8a5590ca5e",
-            "sha256": "sha256:007fd253361aba1f65b0e846a58ebf5f4ae29e5c834ccc3732b1977cc2c78c6b",
-            "byteSize": 3512
-          },
-          {
-            "upstreamPath": "packages/storage/storage/src/registry.ts",
-            "outputPath": "storage/src/registry.ts",
-            "gitBlob": "136cecc2271ab5866a4cedc2be14ffbca800942b",
-            "sha256": "sha256:c8f5005c8a8b3376743b0bac3f5ec8861df9a68da916b6064ce73246852e7fae",
-            "byteSize": 2005
-          }
-        ]
+        },
+        "includedUpstreamPaths": [
+          "vendor/cosmokit/",
+          "vendor/cordis/",
+          "vendor/loader/",
+          "vendor/group/"
+        ],
+        "outputPath": "base.mjs",
+        "sha256": "sha256:c7647cd9b51d8c0a2c60a9918cf0d2af19c3b63dab7c61827f1365645961b7ed"
       },
       "licenses": [
         {
-          "name": "DeepSeek Harness (MIT)",
-          "upstreamPath": "LICENSE",
-          "outputPath": "licenses/UPSTREAM-DSH-LICENSE",
-          "gitBlob": "c1f7a78e89e4e4dc7b86664c3b3c76eb5eee1785",
-          "sha256": "sha256:ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be",
-          "byteSize": 1065,
           "appliesTo": [
             "base.mjs",
-            "storage/src/*",
             "targets/*"
-          ]
-        },
-        {
-          "name": "Cordis / Cosmokit / Loader / Group (MIT, Shigma)",
-          "upstreamPath": "vendor/cordis/LICENSE",
-          "outputPath": "licenses/UPSTREAM-CORDIS-LICENSE",
-          "gitBlob": "9fdec8c979b135b9433ad31949828f42a8eaa8a6",
-          "sha256": "sha256:034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7",
+          ],
           "byteSize": 1071,
-          "appliesTo": [
-            "base.mjs",
-            "targets/*"
-          ]
+          "gitBlob": "9fdec8c979b135b9433ad31949828f42a8eaa8a6",
+          "name": "Cordis / Cosmokit / Loader / Group (MIT, Shigma)",
+          "outputPath": "licenses/UPSTREAM-CORDIS-LICENSE",
+          "sha256": "sha256:034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7",
+          "upstreamPath": "vendor/cordis/LICENSE"
         },
         {
-          "name": "DeepSeek Harness Third-Party Notices",
-          "upstreamPath": "THIRD_PARTY_NOTICES.md",
-          "outputPath": "licenses/UPSTREAM-THIRD_PARTY_NOTICES.md",
-          "gitBlob": "c38e1a3cead980111422dd79a70f210f440a722a",
-          "sha256": "sha256:4bd8832885ca31daf3e480fb950b9e849446438c0089b05fab67d6c2673fa2ef",
-          "byteSize": 26763,
           "appliesTo": [
             "base.mjs",
             "storage/src/*",
             "targets/*"
-          ]
+          ],
+          "byteSize": 1065,
+          "gitBlob": "c1f7a78e89e4e4dc7b86664c3b3c76eb5eee1785",
+          "name": "DeepSeek Harness (MIT)",
+          "outputPath": "licenses/UPSTREAM-DSH-LICENSE",
+          "sha256": "sha256:ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be",
+          "upstreamPath": "LICENSE"
+        },
+        {
+          "appliesTo": [
+            "base.mjs",
+            "storage/src/*",
+            "targets/*"
+          ],
+          "byteSize": 2238,
+          "gitBlob": "9d0afecc31c463e2b78e55a91e2b27f06d690b1a",
+          "name": "DeepSeek Harness Third-Party Notices",
+          "outputPath": "licenses/UPSTREAM-THIRD_PARTY_NOTICES.md",
+          "sha256": "sha256:94111a0364330caaedc3cfeba891a11df143a21b8e6ec1e15e2177924e01b347",
+          "upstreamPath": "THIRD_PARTY_NOTICES.md"
         }
       ],
+      "pluginInterfaceVersion": 1,
+      "sdkSha256": "sha256:13eeafde3b6acc55484c054ef1d60da41b389ebf8ea24f88ab51a6c9c37f3084",
+      "storagePackage": {
+        "files": [
+          {
+            "byteSize": 8027,
+            "gitBlob": "6304438155a7f2f6e3f443ae1be468236ea9b651",
+            "outputPath": "storage/src/backend.ts",
+            "sha256": "sha256:481bb98faf36815bd5cf19923909c4754ea9fffc28085c69a5c22c5ddd7acd92",
+            "upstreamPath": "packages/storage/storage/src/backend.ts"
+          },
+          {
+            "byteSize": 954,
+            "gitBlob": "90065fa90ee5b34919cc234e308c311d5bf71480",
+            "outputPath": "storage/src/error.ts",
+            "sha256": "sha256:f1c2df2f3b214cb015bfe123785786782f185f39f27450e332ef7f6886e4fb2e",
+            "upstreamPath": "packages/storage/storage/src/error.ts"
+          },
+          {
+            "byteSize": 3745,
+            "gitBlob": "cddebb3f5571d183d4a6528705329ea6b2c133a3",
+            "outputPath": "storage/src/index.ts",
+            "sha256": "sha256:b2f23488d267c22c8bb976e3ec3e0ab1c9e278dbb987884448ed1741a44859c7",
+            "upstreamPath": "packages/storage/storage/src/index.ts"
+          },
+          {
+            "byteSize": 2005,
+            "gitBlob": "136cecc2271ab5866a4cedc2be14ffbca800942b",
+            "outputPath": "storage/src/registry.ts",
+            "sha256": "sha256:c8f5005c8a8b3376743b0bac3f5ec8861df9a68da916b6064ce73246852e7fae",
+            "upstreamPath": "packages/storage/storage/src/registry.ts"
+          }
+        ],
+        "packageName": "@deepseek-ai/dsh-storage",
+        "upstreamBaseDir": "packages/storage/storage"
+      },
       "targets": {
         "cloudflare-workers": {
-          "targetHost": "cloudflare-workers",
+          "expectedByteSize": 122800,
+          "expectedSha256": "sha256:d26d51d49b116bc0b4406fce97e04822874faa69330a12940d1d16b4595ae885",
           "moduleName": "dsh-kernel-base.js",
           "outputPath": "targets/cloudflare-workers/dsh-kernel-base.js",
-          "transformId": "workerd-import-meta-url-fallback-v1",
           "params": {
+            "expectedMatchCount": 1,
             "match": "createRequire(import.meta.url)",
-            "replacement": "createRequire(import.meta.url || \"file:///dsh-kernel-base.js\")",
-            "expectedMatchCount": 1
+            "replacement": "createRequire(import.meta.url || \"file:///dsh-kernel-base.js\")"
           },
-          "expectedSha256": "sha256:fb43d3e430eab36164b1620931dd05000c09055c02f3a64499d6cab0028e8e1a",
-          "expectedByteSize": 109830
+          "targetHost": "cloudflare-workers",
+          "transformId": "workerd-import-meta-url-fallback-v1"
         },
         "tauri-desktop": {
-          "targetHost": "tauri-desktop",
+          "expectedByteSize": 122768,
+          "expectedSha256": "sha256:c7647cd9b51d8c0a2c60a9918cf0d2af19c3b63dab7c61827f1365645961b7ed",
           "moduleName": "dsh-kernel-base.js",
           "outputPath": "targets/tauri-desktop/dsh-kernel-base.js",
-          "transformId": "identity-v1",
           "params": {},
-          "expectedSha256": "sha256:3db187610e8a1d2d7b25feb58ed98aeedb6cac1ae8834029b05ef81b2b80e0b8",
-          "expectedByteSize": 109798
+          "targetHost": "tauri-desktop",
+          "transformId": "identity-v1"
         }
-      }
+      },
+      "upstreamTag": "dsh-v0.4.0-alpha.2",
+      "version": "0.4.0-alpha.2"
     }
+  },
+  "schemaVersion": 1,
+  "upstream": {
+    "copyright": "Copyright (c) 2026 DeepSeek",
+    "license": "MIT",
+    "name": "DeepSeek Harness (dsh)",
+    "repository": "https://github.com/deepseek-ai/dsh"
   }
 }

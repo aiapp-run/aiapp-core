@@ -263,6 +263,27 @@ test('prepareDshKernel and verifyExecutionTarget succeed for 0.3.0-rc.2', (t) =>
   assert.equal(verified.ok, true);
 });
 
+test('prepareDshKernel and verifyExecutionTarget succeed for 0.3.0-rc.5', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'aiapp-core-kernel-030rc5-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dbPath = path.join(dir, 'control.sqlite');
+  const workDir = path.join(dir, 'work');
+
+  const prepared = prepareDshKernel({
+    dbPath,
+    workDir,
+    version: '0.3.0-rc.5',
+  });
+  assert.equal(prepared.version, '0.3.0-rc.5');
+  const verified = verifyExecutionTarget({
+    dbPath,
+    version: '0.3.0-rc.5',
+    targetHost: 'cloudflare-workers',
+    vendorOnly: true,
+  });
+  assert.equal(verified.ok, true);
+});
+
 test('prepareDshKernel and verifyExecutionTarget succeed for 0.4.0-alpha.2', (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'aiapp-core-kernel-040alpha2-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -279,6 +300,34 @@ test('prepareDshKernel and verifyExecutionTarget succeed for 0.4.0-alpha.2', (t)
     dbPath,
     version: '0.4.0-alpha.2',
     targetHost: 'cloudflare-workers',
+    vendorOnly: true,
   });
   assert.equal(verified.ok, true);
+});
+
+test('supported DSH kernels enforce distinct runtimeArtifactSha256 from sdkSha256 and between true distilled releases', () => {
+  const byVersion = new Map(SUPPORTED_DSH_KERNELS.map((k) => [k.version, k]));
+  for (const kernel of SUPPORTED_DSH_KERNELS) {
+    assert.notEqual(
+      kernel.runtimeArtifactSha256,
+      kernel.sdkSha256,
+      `kernel ${kernel.version} runtimeArtifactSha256 must not equal sdkSha256`,
+    );
+  }
+  const v022 = byVersion.get('0.2.2-rc.5');
+  const v030rc2 = byVersion.get('0.3.0-rc.2');
+  const v030rc5 = byVersion.get('0.3.0-rc.5');
+  const v040 = byVersion.get('0.4.0-alpha.2');
+  assert.ok(v022 && v030rc2 && v030rc5 && v040);
+  const uniqueRuntimeDigests = new Set([
+    v022.runtimeArtifactSha256,
+    v030rc2.runtimeArtifactSha256,
+    v030rc5.runtimeArtifactSha256,
+    v040.runtimeArtifactSha256,
+  ]);
+  assert.equal(
+    uniqueRuntimeDigests.size,
+    4,
+    '0.2.2-rc.5, 0.3.0-rc.2, 0.3.0-rc.5, and 0.4.0-alpha.2 must have distinct true-distilled runtimeArtifactSha256 digests',
+  );
 });
