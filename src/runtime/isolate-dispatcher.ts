@@ -66,6 +66,8 @@ export interface LoadedIsolate {
   readonly entrypoint: LoaderIsolateEntrypoint;
   /** SHA-256 the loader attests over the artifact it actually loaded. */
   readonly artifactDigest: Digest;
+  /** Optional gateway-verified internal headers injected exclusively by the loader seam (never caller-supplied). */
+  readonly gatewayHeaders?: Readonly<Record<string, string>>;
 }
 
 export type LoaderWorkerFactory = (
@@ -342,10 +344,14 @@ export function createPluginIsolateDispatcher(
         const target = `${ISOLATE_ORIGIN}/${parsed.service}`;
 
         const fetchTask = (async (): Promise<{ status: number; body: string }> => {
+          const requestHeaders: Record<string, string> = {
+            ...(isolate.gatewayHeaders ?? {}),
+            'content-type': 'application/json',
+          };
           const response = await isolate.entrypoint.getEntrypoint().fetch(
             new Request(target, {
               method: 'POST',
-              headers: { 'content-type': 'application/json' },
+              headers: requestHeaders,
               body: requestBody,
               redirect: 'manual',
               signal: controller.signal,

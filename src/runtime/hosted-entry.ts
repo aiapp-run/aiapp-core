@@ -22,7 +22,7 @@
 //   `frame-ancestors <origins>` and drops `x-frame-options`; everything else
 //   keeps the baseline deny posture with the fallback CSP.
 import type { ServiceBillingPolicy } from '../contracts/billing.js';
-import type { ServiceSideEffect } from '../contracts/types.js';
+import type { DshKernelPin, ServiceSideEffect } from '../contracts/types.js';
 import { FRAME_EMBEDDING_DENY_POLICY, frameAncestorsCsp, type FrameEmbeddingPolicy } from './frame-policy.js';
 import { BASELINE_SECURITY_HEADERS, FALLBACK_HTML_CONTENT_SECURITY_POLICY } from './security-headers.js';
 
@@ -66,6 +66,7 @@ export type HostedManagedServiceResolution =
       readonly interfaceVersion: number;
       readonly hostModuleDigest: string;
       readonly devOnly: boolean;
+      readonly dshKernel?: DshKernelPin;
     }
   | { readonly status: 'not-found' }
   | { readonly status: 'revoked' };
@@ -82,6 +83,7 @@ export type HostedEntryResolution =
       artifacts: readonly HostedArtifactRef[];
       serviceRefs?: readonly HostedServiceRef[];
       devOnly?: boolean;
+      dshKernel?: DshKernelPin;
     }
   | { status: 'not-found' }
   | { status: 'revoked' };

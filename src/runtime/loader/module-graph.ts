@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { digestOf, digestOfJson } from '../../contracts/hash.js';
+import type { Digest } from '../../contracts/types.js';
+import { DUPLICATE_JSON_PARSER_SOURCE } from './duplicate-json-source.js';
 
-import { digestOf, digestOfJson } from '../../contracts/index.js';
-import type { Digest } from '../../contracts/index.js';
+const UTF8_ENCODER = new TextEncoder();
 
 /**
  * Role of a finalized module inside the workerd Dynamic Worker module graph.
@@ -122,19 +123,6 @@ export interface MaterializeWorkerdGraphInput {
  * via `x-aiapp-business-invoked`.
  */
 export const CONTRACT_VIOLATION_PREFIX = '{"error":"host bundle violates the HostModule contract:';
-
-/**
- * The duplicate-aware JSON parser text of src/contracts/duplicate-json.mjs,
- * inlined verbatim (exports stripped) into every generated worker source so the
- * workerd face shares the exact Node-face parsing semantics without adding a
- * module to the workerd graph.
- */
-const DUPLICATE_JSON_PARSER_SOURCE = readFileSync(
-  new URL('../../contracts/duplicate-json.mjs', import.meta.url),
-  'utf8',
-)
-  .replaceAll('export class ', 'class ')
-  .replaceAll('export function ', 'function ');
 
 /** Byte ceilings for generated-worker JSON reads (request bodies, gateway payloads, response bodies). */
 export const WORKER_JSON_BODY_BYTE_BUDGET = 16 * 1024 * 1024;
@@ -887,7 +875,7 @@ export function materializeDshKernelForWorkerd(
   source: string,
   opts?: { allowWorkerdCompat?: boolean },
 ): MaterializedKernelResult {
-  const inputBytes = Buffer.from(source, 'utf8');
+  const inputBytes = UTF8_ENCODER.encode(source);
   const inputDigest = digestOf(inputBytes);
   const inputByteSize = inputBytes.byteLength;
 
@@ -914,7 +902,7 @@ export function materializeDshKernelForWorkerd(
     LEGACY_CREATE_REQUIRE_PATTERN,
     WORKERD_CREATE_REQUIRE_REPLACEMENT,
   );
-  const finalBytes = Buffer.from(transformed, 'utf8');
+  const finalBytes = UTF8_ENCODER.encode(transformed);
   return {
     source: transformed,
     inputDigest,
@@ -984,7 +972,7 @@ export function computeAdapterGraphDigest(modules: readonly WorkerModuleSnapshot
 }
 
 function snapshotOf(name: string, source: string, role: WorkerModuleRole): WorkerModuleSnapshot {
-  const bytes = Buffer.from(source, 'utf8');
+  const bytes = UTF8_ENCODER.encode(source);
   const sha256 = digestOf(bytes);
   return {
     name,
@@ -1072,7 +1060,7 @@ export function materializeWorkerdModuleGraph(
       moduleRoles['main.js'] = 'wrapper';
     }
     if (isDsh) {
-      const kernelBytes = Buffer.from(modules['dsh-kernel-base.js']!, 'utf8');
+      const kernelBytes = UTF8_ENCODER.encode(modules['dsh-kernel-base.js']!);
       const kernelDigest = digestOf(kernelBytes);
       kernelMaterialization = {
         source: modules['dsh-kernel-base.js']!,

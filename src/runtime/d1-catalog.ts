@@ -6,6 +6,7 @@
 // entry thin layer (src/runtime/hosted-entry.ts) serves Node sqlite and D1
 // catalogs through one HostedCatalogFace contract. Zero node builtins: the
 // whole module bundles into a Worker under `nodejs_compat`.
+import type { Digest, DshKernelPin } from '../contracts/types.js';
 import {
   CatalogUnavailableError,
   isCanonicalBareHttpOrigin,
@@ -89,7 +90,116 @@ const RELEASE_DEV_ONLY_SQL = `SELECT dev_only AS devOnly
          FROM release_runtime_metadata
          WHERE release_id = ?`;
 
+const KERNEL_TARGET_POINTER_SQL = `SELECT ktp.active_target_id AS activeTargetId,
+                ket.kernel_version AS targetKernelVersion,
+                ket.execution_sha256 AS executionSha256,
+                ket.sdk_sha256 AS sdkSha256,
+                ket.upstream_tag AS upstreamTag,
+                ket.commit_sha AS commitSha,
+                ket.plugin_interface_version AS pluginInterfaceVersion,
+                ket.status AS targetStatus
+         FROM kernel_target_pointers ktp
+         LEFT JOIN kernel_execution_targets ket
+           ON ket.id = ktp.active_target_id
+         WHERE ktp.kernel_version = ?
+           AND ktp.target_host = 'cloudflare-workers'
+         LIMIT 1`;
+
 const SHA256_DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
+
+function isSha256Digest(value: string): value is Digest {
+  return SHA256_DIGEST_RE.test(value);
+}
+
+function extractBaseLockDshKernelPin(
+  lock: ReturnType<typeof parseLockContractJson>,
+): DshKernelPin | undefined {
+  if (lock.dshKernel !== undefined) {
+    return lock.dshKernel;
+  }
+  const identity = lock.kernelIdentity;
+  if (identity === undefined || identity.executionTarget.platform !== 'workerd') {
+    return undefined;
+  }
+  return {
+    upstreamTag: identity.upstream.tag,
+    version: identity.upstream.version,
+    commit: identity.upstream.commit,
+    pluginInterfaceVersion: identity.abi.pluginInterfaceVersion,
+    runtimeArtifactSha256: identity.executionTarget.kernelArtifactSha256,
+    ...(identity.sdk !== undefined ? { sdkSha256: identity.sdk.digest } : {}),
+  };
+}
+
+async function resolveLockDshKernel(
+  db: D1DatabaseLike,
+  lock: ReturnType<typeof parseLockContractJson>,
+): Promise<DshKernelPin | undefined> {
+  const pin = extractBaseLockDshKernelPin(lock);
+  if (pin === undefined) return undefined;
+  if (!isSha256Digest(pin.runtimeArtifactSha256)) {
+    throw new CatalogUnavailableError('catalog inconsistent: dshKernel.runtimeArtifactSha256 is invalid');
+  }
+  if (pin.sdkSha256 !== undefined && pin.sdkSha256 === pin.runtimeArtifactSha256) {
+    throw new CatalogUnavailableError('catalog inconsistent: dshKernel.sdkSha256 must not equal runtimeArtifactSha256');
+  }
+  const kernelArtifact = lock.artifacts.find(
+    (a) => a.role === 'dsh-kernel-base' || a.role === 'kernel-module:dsh-kernel-base.js',
+  );
+  if (kernelArtifact === undefined || kernelArtifact.digest !== pin.runtimeArtifactSha256) {
+    throw new CatalogUnavailableError('catalog inconsistent: dsh-kernel-base artifact does not match lock.dshKernel');
+  }
+
+  let pointerRow: Record<string, unknown> | null = null;
+  try {
+    pointerRow = await db.prepare(KERNEL_TARGET_POINTER_SQL).bind(pin.version).first();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes('no such table')) {
+      throw err;
+    }
+  }
+  if (pointerRow === null) {
+    return pin;
+  }
+
+  const targetStatus = readStringOrNull(pointerRow, 'targetStatus');
+  if (targetStatus !== 'verified') {
+    throw new CatalogUnavailableError(
+      'catalog inconsistent: kernel_target_pointers points to missing or unverified execution target',
+    );
+  }
+  const targetKernelVersion = readString(pointerRow, 'targetKernelVersion');
+  const executionSha256 = readString(pointerRow, 'executionSha256');
+  const pointerSdkSha256 = readString(pointerRow, 'sdkSha256');
+  const upstreamTag = readString(pointerRow, 'upstreamTag');
+  const commit = readString(pointerRow, 'commitSha');
+  const pluginInterfaceVersion = readInt(pointerRow, 'pluginInterfaceVersion');
+  if (targetKernelVersion !== pin.version || pluginInterfaceVersion !== pin.pluginInterfaceVersion) {
+    throw new CatalogUnavailableError(
+      'catalog inconsistent: kernel_target_pointers target version or pluginInterfaceVersion mismatch',
+    );
+  }
+  if (!isSha256Digest(executionSha256) || !isSha256Digest(pointerSdkSha256)) {
+    throw new CatalogUnavailableError('catalog inconsistent: kernel_target_pointers points to invalid digest');
+  }
+  if (
+    executionSha256 === pointerSdkSha256 ||
+    (pin.sdkSha256 !== undefined && executionSha256 === pin.sdkSha256)
+  ) {
+    throw new CatalogUnavailableError(
+      'catalog inconsistent: kernel_target_pointers execution_sha256 must not equal sdk_sha256',
+    );
+  }
+  return {
+    upstreamTag,
+    version: pin.version,
+    commit,
+    pluginInterfaceVersion,
+    runtimeArtifactSha256: executionSha256,
+    sdkSha256: pin.sdkSha256 ?? pointerSdkSha256,
+  };
+}
 
 async function readReleaseDevOnly(db: D1DatabaseLike, releaseId: string): Promise<boolean> {
   try {
@@ -180,6 +290,7 @@ export class D1HostedCatalogFace implements HostedCatalogFace {
       }));
       const serviceRefs = mapServiceRefs(lock);
       const devOnly = await readReleaseDevOnly(this.db, releaseId);
+      const dshKernel = await resolveLockDshKernel(this.db, lock);
       return {
         status: 'ok',
         appId,
@@ -191,6 +302,7 @@ export class D1HostedCatalogFace implements HostedCatalogFace {
         artifacts,
         ...(serviceRefs === undefined ? {} : { serviceRefs }),
         ...(devOnly ? { devOnly: true } : {}),
+        ...(dshKernel === undefined ? {} : { dshKernel }),
       };
     } catch (err) {
       if (err instanceof CatalogUnavailableError) {
@@ -264,6 +376,7 @@ export class D1HostedCatalogFace implements HostedCatalogFace {
       }
 
       const devOnly = await readReleaseDevOnly(this.db, releaseId);
+      const dshKernel = await resolveLockDshKernel(this.db, lock);
       return {
         status: 'ok',
         providerAppId: query.providerAppId,
@@ -273,6 +386,7 @@ export class D1HostedCatalogFace implements HostedCatalogFace {
         interfaceVersion: query.interfaceVersion,
         hostModuleDigest: hostDigest,
         devOnly,
+        ...(dshKernel === undefined ? {} : { dshKernel }),
       };
     } catch (err) {
       if (err instanceof CatalogUnavailableError) {

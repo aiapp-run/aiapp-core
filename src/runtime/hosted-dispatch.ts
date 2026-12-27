@@ -2,7 +2,7 @@ import { billingPayerForPolicy, type BillingPayer } from '../contracts/billing.j
 import { ContractError } from '../contracts/errors.js';
 import { canonicalJson, sha256Hex } from '../contracts/hash.js';
 import { parseSafeJson } from '../contracts/safe-json.js';
-import type { ServiceSideEffect } from '../contracts/types.js';
+import type { DshKernelPin, ServiceSideEffect } from '../contracts/types.js';
 import { createAppScopedCapabilityBridge, type AppScopedKvStore } from './app-capability-bridge.js';
 import { evaluateDevOnlyDispatchGate } from './dev-profile-gate.js';
 import {
@@ -11,6 +11,10 @@ import {
   type IsolateWorkerConfig,
   type LoaderPlugin,
 } from './isolate-dispatcher.js';
+import {
+  materializeWorkerdModuleGraph,
+  type MaterializedWorkerdGraph,
+} from './loader/module-graph.js';
 import {
   canonicalRequestOrigin,
   HostedCatalogUnavailableError,
@@ -643,19 +647,104 @@ function pinnedHostModuleDigest(artifacts: HostedEntryResolution & { status: 'ok
   return typeof digest === 'string' && SHA256_DIGEST_RE.test(digest) ? digest : null;
 }
 
+interface HostedIsolateCacheScope {
+  readonly appId?: string;
+  readonly hasAppData?: boolean;
+  readonly executedKernelDigest?: string;
+  readonly adapterGraphDigest?: string;
+  readonly moduleGraphDigest?: string;
+}
+
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+
+function assertValidHostedDshKernelPin(pin: DshKernelPin): void {
+  if (
+    typeof pin.upstreamTag !== 'string' ||
+    pin.upstreamTag.length === 0 ||
+    CONTROL_CHAR_RE.test(pin.upstreamTag) ||
+    typeof pin.version !== 'string' ||
+    pin.version.length === 0 ||
+    CONTROL_CHAR_RE.test(pin.version) ||
+    typeof pin.commit !== 'string' ||
+    pin.commit.length === 0 ||
+    CONTROL_CHAR_RE.test(pin.commit) ||
+    typeof pin.pluginInterfaceVersion !== 'number' ||
+    !Number.isSafeInteger(pin.pluginInterfaceVersion) ||
+    pin.pluginInterfaceVersion < 1 ||
+    typeof pin.runtimeArtifactSha256 !== 'string' ||
+    !SHA256_DIGEST_RE.test(pin.runtimeArtifactSha256)
+  ) {
+    throw new Error('aiapp-core: invalid dsh kernel pin');
+  }
+  if (pin.sdkSha256 !== undefined) {
+    if (typeof pin.sdkSha256 !== 'string' || !SHA256_DIGEST_RE.test(pin.sdkSha256)) {
+      throw new Error('aiapp-core: invalid dsh kernel sdk digest');
+    }
+    if (pin.sdkSha256 === pin.runtimeArtifactSha256) {
+      throw new Error('aiapp-core: dshKernel.sdkSha256 must not equal runtimeArtifactSha256');
+    }
+  }
+}
+
+function toHostedWorkerModules(
+  modules: Readonly<Record<string, string>>,
+): Record<string, { js: string }> {
+  const out: Record<string, { js: string }> = {};
+  for (const name of Object.getOwnPropertyNames(modules)) {
+    const src = modules[name];
+    if (typeof src === 'string') {
+      out[name] = { js: src };
+    }
+  }
+  return out;
+}
+
+function buildGatewayDshKernelHeaders(
+  pin: DshKernelPin,
+  graph: MaterializedWorkerdGraph,
+): Record<string, string> {
+  const executedKernelDigest = graph.digest.executedKernelDigest;
+  const executedKernelByteSize = graph.digest.executedKernelByteSize;
+  if (executedKernelDigest === null || executedKernelByteSize === null) {
+    throw new Error('aiapp-core: materialized DSH module graph is missing dsh-kernel-base.js');
+  }
+  if (pin.sdkSha256 !== undefined && pin.sdkSha256 === executedKernelDigest) {
+    throw new Error('aiapp-core: dshKernel.sdkSha256 must not equal executedKernelDigest');
+  }
+  return {
+    'x-aiapp-dsh-kernel-pin': JSON.stringify({
+      upstreamTag: pin.upstreamTag,
+      version: pin.version,
+      commit: pin.commit,
+      pluginInterfaceVersion: pin.pluginInterfaceVersion,
+    }),
+    'x-aiapp-executed-module-graph': JSON.stringify({
+      executedKernelDigest,
+      executedKernelByteSize,
+      graphDigest: graph.digest.graphDigest,
+      adapterGraphDigest: graph.digest.adapterGraphDigest,
+      modules: graph.digest.modules,
+      targetTransforms: graph.kernelMaterialization?.targetTransforms ?? [],
+      transformedForWorkerd: graph.kernelMaterialization?.transformedForWorkerd ?? false,
+      sourceArtifactSha256: graph.kernelMaterialization?.inputDigest ?? null,
+    }),
+  };
+}
+
 /**
  * The `env.LOADER` Dynamic Worker Loader binding caches isolates by key across
  * requests and keeps the limits of the first creation, so this key — not the
  * caller-supplied handle key — decides cross-dispatch reuse. Same key therefore
- * implies the same releaseId, the same attested module digest, the same
- * compatibility settings and the same limits; a cache hit can never serve
- * module bytes other than the ones this config pins.
+ * implies the same releaseId, the same attested module digest (and full DSH
+ * kernel + adapter + module graph digests when pinned), the same compatibility
+ * settings and the same limits; a cache hit can never serve module bytes other
+ * than the ones this config pins.
  */
 function hostedIsolateCacheKey(
   releaseId: string,
   moduleDigest: string,
   config: HostedLoaderWorkerConfig,
-  extraScope?: { readonly appId?: string; readonly hasAppData?: boolean },
+  extraScope?: HostedIsolateCacheScope,
 ): string {
   return `aiapp-hosted-dispatch:${sha256Hex(
     canonicalJson({
@@ -669,6 +758,15 @@ function hostedIsolateCacheKey(
       globalOutbound: null,
       ...(extraScope?.appId !== undefined ? { appId: extraScope.appId } : {}),
       ...(extraScope?.hasAppData !== undefined ? { hasAppData: extraScope.hasAppData } : {}),
+      ...(extraScope?.executedKernelDigest !== undefined
+        ? { executedKernelDigest: extraScope.executedKernelDigest }
+        : {}),
+      ...(extraScope?.adapterGraphDigest !== undefined
+        ? { adapterGraphDigest: extraScope.adapterGraphDigest }
+        : {}),
+      ...(extraScope?.moduleGraphDigest !== undefined
+        ? { moduleGraphDigest: extraScope.moduleGraphDigest }
+        : {}),
     }),
   )}`;
 }
@@ -676,11 +774,36 @@ function hostedIsolateCacheKey(
 function createHostedLoaderPlugin(
   loader: HostedLoaderBinding,
   releaseId: string,
-  extraScope?: { readonly appId?: string; readonly hasAppData?: boolean },
+  extraScope?: HostedIsolateCacheScope,
+  getResolvedDshContext?: () => { readonly pin: DshKernelPin; readonly graph: MaterializedWorkerdGraph } | null,
 ): LoaderPlugin {
   return {
     async get(_callerKey, makeWorker) {
       const config = await makeWorker({ plugins: [] });
+      const dshCtx = getResolvedDshContext?.() ?? null;
+      if (dshCtx !== null) {
+        const executedKernelDigest = dshCtx.graph.digest.executedKernelDigest;
+        if (executedKernelDigest === null) {
+          throw new Error('aiapp-core: isolate load failed');
+        }
+        const hostModuleDigest = dshCtx.graph.digest.hostModuleDigest;
+        const gatewayHeaders = buildGatewayDshKernelHeaders(dshCtx.pin, dshCtx.graph);
+        const cacheKey = hostedIsolateCacheKey(releaseId, hostModuleDigest, config, {
+          ...extraScope,
+          executedKernelDigest,
+          adapterGraphDigest: dshCtx.graph.digest.adapterGraphDigest,
+          moduleGraphDigest: dshCtx.graph.digest.graphDigest,
+        });
+        const stub = await loader.get(cacheKey, async () => config);
+        if (stub === null) {
+          throw new Error('aiapp-core: isolate load failed');
+        }
+        return {
+          entrypoint: { getEntrypoint: () => stub.getEntrypoint() },
+          artifactDigest: hostModuleDigest,
+          gatewayHeaders,
+        };
+      }
       const mainModule = config.modules[config.mainModule];
       const mainModuleText = typeof mainModule === 'string' ? mainModule : mainModule?.js;
       if (typeof mainModuleText !== 'string') {
@@ -746,6 +869,14 @@ export async function handleHostedDispatchRequest(
   }
   if (hostDigest === null) {
     return emptyResponse(404);
+  }
+  const dshKernelPin = resolution.dshKernel;
+  if (dshKernelPin !== undefined) {
+    try {
+      assertValidHostedDshKernelPin(dshKernelPin);
+    } catch {
+      return constantTextResponse(503, 'aiapp-core: dispatch unavailable\n');
+    }
   }
 
   let document: unknown;
@@ -857,9 +988,19 @@ export async function handleHostedDispatchRequest(
   }
 
   const startedAt = performance.now();
+  let resolvedDshGraph: MaterializedWorkerdGraph | null = null;
   const dispatcher = createPluginIsolateDispatcher({
-    loader: createHostedLoaderPlugin(input.loader, resolution.releaseId),
+    loader: createHostedLoaderPlugin(
+      input.loader,
+      resolution.releaseId,
+      undefined,
+      () =>
+        dshKernelPin !== undefined && resolvedDshGraph !== null
+          ? { pin: dshKernelPin, graph: resolvedDshGraph }
+          : null,
+    ),
     bindWorker: async (_key, _env, policy) => {
+      resolvedDshGraph = null;
       const bytes = await input.artifacts.loadArtifact(hostDigest);
       if (bytes === null) {
         throw new Error('aiapp-core: dispatch artifact unavailable');
@@ -869,6 +1010,42 @@ export async function handleHostedDispatchRequest(
         moduleText = UTF8_DECODER.decode(bytes);
       } catch {
         throw new Error('aiapp-core: dispatch artifact unavailable');
+      }
+      if (dshKernelPin !== undefined) {
+        const kernelBytes = await input.artifacts.loadArtifact(dshKernelPin.runtimeArtifactSha256);
+        if (
+          kernelBytes === null ||
+          !(await verifyArtifactSha256(kernelBytes, dshKernelPin.runtimeArtifactSha256))
+        ) {
+          throw new Error('aiapp-core: dispatch kernel artifact unavailable');
+        }
+        let kernelText: string;
+        try {
+          kernelText = UTF8_DECODER.decode(kernelBytes);
+        } catch {
+          throw new Error('aiapp-core: dispatch kernel artifact unavailable');
+        }
+        const graph = materializeWorkerdModuleGraph({
+          hostSource: moduleText,
+          dshKernelSource: kernelText,
+        });
+        if (
+          graph.digest.executedKernelDigest === null ||
+          (dshKernelPin.sdkSha256 !== undefined &&
+            dshKernelPin.sdkSha256 === graph.digest.executedKernelDigest)
+        ) {
+          throw new Error('aiapp-core: dispatch kernel graph invalid');
+        }
+        resolvedDshGraph = graph;
+        return {
+          compatibilityDate: ISOLATE_COMPATIBILITY_DATE,
+          compatibilityFlags: ISOLATE_COMPATIBILITY_FLAGS,
+          mainModule: graph.mainModule,
+          modules: toHostedWorkerModules(graph.modules),
+          env: {},
+          limits: policy.limits,
+          globalOutbound: null,
+        };
       }
       return {
         compatibilityDate: ISOLATE_COMPATIBILITY_DATE,
@@ -1384,6 +1561,49 @@ export async function handleHostedServiceDispatchRequest(
     return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n', attributionHeaders);
   }
 
+  const managedDshKernel = managed.dshKernel;
+  let managedDshGraph: MaterializedWorkerdGraph | null = null;
+  let managedDshGatewayHeaders: Record<string, string> | null = null;
+  if (managedDshKernel !== undefined) {
+    try {
+      assertValidHostedDshKernelPin(managedDshKernel);
+    } catch {
+      return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n', attributionHeaders);
+    }
+    let kernelBytes: Uint8Array | null;
+    try {
+      kernelBytes = await raceWithDeadline(
+        input.artifacts.loadArtifact(managedDshKernel.runtimeArtifactSha256),
+      );
+    } catch (err) {
+      if (err instanceof Error && err.message === 'service dispatch timeout') {
+        return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
+      }
+      return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n', attributionHeaders);
+    }
+    if (
+      kernelBytes === null ||
+      !(await verifyArtifactSha256(kernelBytes, managedDshKernel.runtimeArtifactSha256))
+    ) {
+      return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n', attributionHeaders);
+    }
+    let kernelText: string;
+    try {
+      kernelText = UTF8_DECODER.decode(kernelBytes);
+    } catch {
+      return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n', attributionHeaders);
+    }
+    try {
+      managedDshGraph = materializeWorkerdModuleGraph({
+        hostSource: moduleText,
+        dshKernelSource: kernelText,
+      });
+      managedDshGatewayHeaders = buildGatewayDshKernelHeaders(managedDshKernel, managedDshGraph);
+    } catch {
+      return constantTextResponse(503, 'aiapp-core: service artifact unavailable\n', attributionHeaders);
+    }
+  }
+
   const capabilityBridge =
     input.capabilityBridgeStore === undefined
       ? undefined
@@ -1406,8 +1626,11 @@ export async function handleHostedServiceDispatchRequest(
   const workerConfig: HostedLoaderWorkerConfig = {
     compatibilityDate: ISOLATE_COMPATIBILITY_DATE,
     compatibilityFlags: ISOLATE_COMPATIBILITY_FLAGS,
-    mainModule: ISOLATE_MAIN_MODULE,
-    modules: { [ISOLATE_MAIN_MODULE]: { js: moduleText } },
+    mainModule: managedDshGraph !== null ? managedDshGraph.mainModule : ISOLATE_MAIN_MODULE,
+    modules:
+      managedDshGraph !== null
+        ? toHostedWorkerModules(managedDshGraph.modules)
+        : { [ISOLATE_MAIN_MODULE]: { js: moduleText } },
     env: isolateEnv,
     limits: { cpuMs: 50, subRequests: 16 },
     globalOutbound: null,
@@ -1428,6 +1651,13 @@ export async function handleHostedServiceDispatchRequest(
   const cacheKey = hostedIsolateCacheKey(managed.releaseId, managed.hostModuleDigest, workerConfig, {
     appId: managed.providerAppId,
     hasAppData: appDataBinding !== undefined,
+    ...(managedDshGraph !== null && managedDshGraph.digest.executedKernelDigest !== null
+      ? {
+          executedKernelDigest: managedDshGraph.digest.executedKernelDigest,
+          adapterGraphDigest: managedDshGraph.digest.adapterGraphDigest,
+          moduleGraphDigest: managedDshGraph.digest.graphDigest,
+        }
+      : {}),
   });
   let stub: Awaited<ReturnType<HostedLoaderBinding['get']>>;
   try {
@@ -1435,17 +1665,32 @@ export async function handleHostedServiceDispatchRequest(
   } catch {
     return constantTextResponse(504, 'aiapp-core: service dispatch timeout\n', attributionHeaders);
   }
-  const isolateRequest = new Request(`https://isolate.internal/service/${encodeURIComponent(serviceRef.exportName)}`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-aiapp-call-id': callId,
-      'x-aiapp-root-call-id': rootCallId,
-      'x-aiapp-billing-payer': billingPayer,
-    },
-    body: JSON.stringify(envelope),
-    redirect: 'manual',
-  });
+  const isolateRequest =
+    managedDshGraph !== null && managedDshGatewayHeaders !== null
+      ? new Request(`https://isolate.internal/${encodeURIComponent(serviceRef.exportName)}`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-aiapp-call-id': callId,
+            'x-aiapp-root-call-id': rootCallId,
+            'x-aiapp-billing-payer': billingPayer,
+            'x-aiapp-internal-context': JSON.stringify(context),
+            ...managedDshGatewayHeaders,
+          },
+          body: JSON.stringify(document),
+          redirect: 'manual',
+        })
+      : new Request(`https://isolate.internal/service/${encodeURIComponent(serviceRef.exportName)}`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-aiapp-call-id': callId,
+            'x-aiapp-root-call-id': rootCallId,
+            'x-aiapp-billing-payer': billingPayer,
+          },
+          body: JSON.stringify(envelope),
+          redirect: 'manual',
+        });
 
   let isolateRes: Response;
   try {
