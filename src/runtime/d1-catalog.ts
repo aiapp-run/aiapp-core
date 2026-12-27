@@ -115,11 +115,16 @@ function isSha256Digest(value: string): value is Digest {
 function extractBaseLockDshKernelPin(
   lock: ReturnType<typeof parseLockContractJson>,
 ): DshKernelPin | undefined {
+  if (lock.kernelIdentity !== undefined && lock.kernelIdentity.executionTarget.platform !== 'workerd') {
+    throw new CatalogUnavailableError(
+      `catalog inconsistent: kernelIdentity executionTarget platform "${lock.kernelIdentity.executionTarget.platform}" is not workerd`,
+    );
+  }
   if (lock.dshKernel !== undefined) {
     return lock.dshKernel;
   }
   const identity = lock.kernelIdentity;
-  if (identity === undefined || identity.executionTarget.platform !== 'workerd') {
+  if (identity === undefined) {
     return undefined;
   }
   return {
