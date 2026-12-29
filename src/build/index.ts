@@ -732,7 +732,7 @@ export async function buildApp(opts: BuildOptions): Promise<BuildResult> {
     selection.publicDetails.length > 0 ||
     assembled.some((a) => a.ref.asRole === PUBLIC_DETAIL_KIND);
   const allowedNavigationPaths: ReadonlySet<string> | undefined =
-    resolvedPublicPages.length > 0
+    resolvedPublicPages.length > 0 || hasPublicDetailSlot
       ? new Set<string>([
           '/',
           ...(hasPublicDetailSlot ? ['/detail'] : []),
