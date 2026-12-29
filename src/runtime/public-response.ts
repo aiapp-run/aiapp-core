@@ -457,3 +457,16 @@ export function sendPublicText(
     res.end(body);
   }
 }
+
+import { resolveRelativeCanonicalLink } from './canonical-html.js';
+export { resolveRelativeCanonicalLink };
+
+/** Node Buffer wrapper around `resolveRelativeCanonicalLink`. */
+export function resolveRelativeCanonicalLinkBuffer(
+  body: Buffer,
+  canonicalBase: string | null,
+): Buffer {
+  const resolved = resolveRelativeCanonicalLink(body, canonicalBase);
+  if (resolved === body) return body;
+  return Buffer.from(resolved.buffer, resolved.byteOffset, resolved.byteLength);
+}

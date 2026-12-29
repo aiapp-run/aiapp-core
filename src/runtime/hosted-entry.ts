@@ -23,6 +23,7 @@
 //   keeps the baseline deny posture with the fallback CSP.
 import type { ServiceBillingPolicy } from '../contracts/billing.js';
 import type { DshKernelPin, ServiceSideEffect } from '../contracts/types.js';
+import { resolveRelativeCanonicalLink } from './canonical-html.js';
 import { FRAME_EMBEDDING_DENY_POLICY, frameAncestorsCsp, type FrameEmbeddingPolicy } from './frame-policy.js';
 import { BASELINE_SECURITY_HEADERS, FALLBACK_HTML_CONTENT_SECURITY_POLICY } from './security-headers.js';
 
@@ -320,10 +321,17 @@ export async function handleHostedRequest(input: HostedRequestInput): Promise<Ho
     throw err;
   }
 
+  const responseBytes =
+    artifact.mediaType === 'text/html'
+      ? resolveRelativeCanonicalLink(bytes, resolution.canonicalOrigin ?? origin)
+      : bytes;
+  const responseDigest =
+    responseBytes === bytes ? artifact.digest : `sha256:${await sha256Hex(responseBytes)}`;
+
   const headers = baseHeaders({
     'content-type': artifact.mediaType === 'text/html' ? 'text/html; charset=utf-8' : `${artifact.mediaType ?? 'application/octet-stream'}; charset=utf-8`,
-    'content-length': String(bytes.byteLength),
-    etag: `"${resolution.releaseId}:${artifact.digest}"`,
+    'content-length': String(responseBytes.byteLength),
+    etag: `"${resolution.releaseId}:${responseDigest}"`,
     'x-aiapp-release': resolution.releaseId,
   });
   if (artifact.mediaType === 'text/javascript') {
@@ -342,5 +350,5 @@ export async function handleHostedRequest(input: HostedRequestInput): Promise<Ho
   if (link !== null) {
     headers['link'] = link;
   }
-  return { status: 200, headers, body: method === 'HEAD' ? null : bytes };
+  return { status: 200, headers, body: method === 'HEAD' ? null : responseBytes };
 }

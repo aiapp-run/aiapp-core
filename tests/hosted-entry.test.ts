@@ -688,4 +688,43 @@ test.describe('hosted-serve adapter behavior', () => {
     expect(sitemapHead.body).toBeNull();
     expect(sitemapHead.headers['content-length']).toBe(String(Buffer.byteLength(sitemapBody, 'utf8')));
   });
+
+  test('resolves root-relative <link rel="canonical"> against canonical/request origin while preserving untouched HTML artifacts', async () => {
+    const tutorialHtml = [
+      '<!doctype html>',
+      '<html lang="en">',
+      '  <head>',
+      '    <meta charset="utf-8" />',
+      '    <meta name="description" content="Tutorial example page." />',
+      '    <meta name="robots" content="noindex, nofollow" />',
+      '    <link rel="canonical" href="/" />',
+      '    <title>Tutorial Example</title>',
+      '  </head>',
+      '  <body><h1>Tutorial</h1></body>',
+      '</html>',
+      '',
+    ].join('\n');
+    const { catalog, artifacts } = makeFaces(Buffer.from(tutorialHtml, 'utf8'), Buffer.from(CLIENT_JS, 'utf8'));
+    const res = await handleHostedRequest({
+      ...request('http://hello.example.test:19940/'),
+      catalog,
+      artifacts,
+    });
+    expect(res.status).toBe(200);
+    const body = res.body === null ? '' : Buffer.from(res.body).toString('utf8');
+    expect(body).toContain('<meta name="description" content="Tutorial example page." />');
+    expect(body).toContain('<meta name="robots" content="noindex, nofollow" />');
+    expect(body).toContain('<link rel="canonical" href="http://hello.example.test:19940/" />');
+    expect(res.headers['content-length']).toBe(String(Buffer.byteLength(body, 'utf8')));
+
+    const headRes = await handleHostedRequest({
+      ...request('http://hello.example.test:19940/', 'HEAD'),
+      catalog,
+      artifacts,
+    });
+    expect(headRes.status).toBe(200);
+    expect(headRes.body).toBeNull();
+    expect(headRes.headers['content-length']).toBe(String(Buffer.byteLength(body, 'utf8')));
+    expect(headRes.headers['etag']).toBe(res.headers['etag']);
+  });
 });

@@ -917,16 +917,16 @@ test.describe('Z28 guide-build-r9: F11 publicPages static assembly', () => {
       // index.html byte format changes (P20: client script SRI integrity
       // attribute), the client-less builds pin their own bytes.
       expect(full.releaseId).toBe(
-        'sha256:4f37163155a7dbbba5d2904a9d88fee030cfa6f189c675b7ca5ec8811b5f682e',
+        'sha256:42cd078ef3e1a66af896726f6a290e0159dddf3cf4776ba6313dceaea8768569',
       );
       expect(shellOnly.releaseId).toBe(
-        'sha256:932db133f3dd0103097bc585dcbe4880b7827f3153ec8e452471e84320cac14a',
+        'sha256:98d47e1d89ff96ee9f4971f11cf4d4067925099c084c52b1b9e1b07d9b46a2e2',
       );
       expect(views.releaseId).toBe(
-        'sha256:c59c346668387633810c1a218f464cabbfe2eaf99963dd1900c09eda66054f99',
+        'sha256:0cfd0cffe5ecb0350958398e20015a66bd970e94d41b5c046b5541fc56012128',
       );
       expect(pubDetail.releaseId).toBe(
-        'sha256:f413f53d8ac473fed320a192d6ce24749070eeb8532ef489495b5d8198df431f',
+        'sha256:6c5cad84e1c7068162aeee0cc1c77e462eca32cfdcd2385caab0be0ae65f4a8e',
       );
 
       for (const res of [full, shellOnly, views, pubDetail]) {

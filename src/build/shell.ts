@@ -230,6 +230,8 @@ const SNIPPET_MAX = 80;
 
 const ALLOWED_STYLESHEET_LINK_ATTRS = new Set(['rel', 'href', 'type', 'media']);
 const ALLOWED_ICON_LINK_ATTRS = new Set(['rel', 'href', 'type', 'sizes']);
+const ALLOWED_CANONICAL_LINK_ATTRS = new Set(['rel', 'href']);
+const CANONICAL_LINK_PATH_RE = /^\/(?:[A-Za-z0-9._~:@!$&'()*+,;=-]+(?:\/[A-Za-z0-9._~:@!$&'()*+,;=-]+)*)?$/;
 const ALLOWED_IMG_ATTRS = new Set([
   'src',
   'alt',
@@ -1067,6 +1069,67 @@ function parseRelTokens(relAttr: AttrInfo | undefined): string[] {
 }
 
 /**
+ * Shared validation for `<link rel="canonical" href="/...">` metadata tags,
+ * reused by both source assembly and assembled-export verification.
+ * Only root-relative canonical paths (resolved at request time against the
+ * entry's origin) are permitted; external URLs and resource-loading attributes
+ * are rejected fail-closed.
+ */
+function validateCanonicalLinkTag(
+  tag: TagInfo,
+  hasDuplicate: boolean,
+  violations: Violation[],
+): void {
+  if (!tag.wellFormed) {
+    violations.push({
+      index: tag.start,
+      length: tag.end - tag.start,
+      message: 'malformed/unterminated <link rel="canonical"> tag',
+    });
+    return;
+  }
+  for (const attr of tag.attrs) {
+    if (!ALLOWED_CANONICAL_LINK_ATTRS.has(attr.lowerName)) {
+      violations.push({
+        index: attr.index,
+        length: attr.length,
+        message: `unsupported attribute "${attr.name}" on static <link rel="canonical"> (only rel and href are supported)`,
+      });
+    }
+  }
+  if (hasDuplicate) {
+    return;
+  }
+  const hrefAttr = tag.attrs.find((a) => a.lowerName === 'href');
+  if (hrefAttr === undefined || !hrefAttr.assigned || hrefAttr.value.trim().length === 0) {
+    violations.push({
+      index: tag.start,
+      length: Math.min(tag.end - tag.start, 5),
+      message: '<link rel="canonical"> must specify a non-empty root-relative "href" path',
+    });
+    return;
+  }
+  const value = hrefAttr.value.trim();
+  const external = findExternalPrefix(value);
+  if (external !== undefined) {
+    violations.push({
+      index: hrefAttr.index,
+      length: hrefAttr.length,
+      message: `attribute "href" on <link rel="canonical"> references an absolute/external URL via "${external}" (use a root-relative path like "/" or "/detail")`,
+    });
+    return;
+  }
+  const hasDotSegment = value.split('/').some((seg) => seg === '.' || seg === '..');
+  if (!CANONICAL_LINK_PATH_RE.test(value) || hasDotSegment) {
+    violations.push({
+      index: hrefAttr.index,
+      length: hrefAttr.length,
+      message: `invalid root-relative path "${value}" on <link rel="canonical"> (expected a normalized path starting with "/" without query, fragment, or dot segments)`,
+    });
+  }
+}
+
+/**
  * Shared validation for `<link rel="icon" ...>` attributes (excluding `href`
  * resolution), reused by both source-shell assembly and assembled-export
  * verification.
@@ -1676,7 +1739,13 @@ function inspectAssembledLinkTag(
   const relAttr = tag.attrs.find((a) => a.lowerName === 'rel');
   const hrefAttr = tag.attrs.find((a) => a.lowerName === 'href');
   const relTokens = parseRelTokens(relAttr);
+  const isStrictCanonical = relTokens.length === 1 && relTokens[0] === 'canonical';
   const isStrictIcon = relTokens.length === 1 && relTokens[0] === 'icon';
+
+  if (isStrictCanonical) {
+    validateCanonicalLinkTag(tag, hasDuplicate, violations);
+    return;
+  }
 
   if (isStrictIcon) {
     if (!tag.wellFormed) {
@@ -1742,8 +1811,14 @@ async function inspectLinkTag(
   const relAttr = tag.attrs.find((a) => a.lowerName === 'rel');
   const hrefAttr = tag.attrs.find((a) => a.lowerName === 'href');
   const relTokens = parseRelTokens(relAttr);
+  const isStrictCanonical = relTokens.length === 1 && relTokens[0] === 'canonical';
   const isStrictStylesheet = relTokens.length === 1 && relTokens[0] === 'stylesheet';
   const isStrictIcon = relTokens.length === 1 && relTokens[0] === 'icon';
+
+  if (isStrictCanonical) {
+    validateCanonicalLinkTag(tag, hasDuplicate, violations);
+    return null;
+  }
 
   if (isStrictIcon) {
     if (!tag.wellFormed) {

@@ -123,6 +123,7 @@ import {
   evaluateAcceptHeader,
   isHeadMethod,
   isPublicReadMethod,
+  resolveRelativeCanonicalLinkBuffer,
   sendEmpty,
   sendPublicBytes,
   sendPublicText,
@@ -1051,12 +1052,17 @@ export async function handleRequest(state: RuntimeState, req: IncomingMessage, r
           answerStaticRevocationRefusal(res, rootRefusal, headOnly);
           return;
         }
+        const origins = originsOf(resolution);
+        const resolvedBody = resolveRelativeCanonicalLinkBuffer(
+          body,
+          origins.canonicalOrigin ?? origins.publicOrigins[0] ?? origin,
+        );
         const extra = buildPublicHtmlHeaders(
-          canonicalLinkHeader(originsOf(resolution), '/'),
+          canonicalLinkHeader(origins, '/'),
           serverTimingHeader(releaseId, hostInterfaceVersion),
         );
         applyFrameEmbeddingHeaders(res, frameAncestorsCsp(state.frameEmbeddingPolicy, '/'));
-        sendPublicBytes(res, 200, body, 'text/html; charset=utf-8', releaseId, extra, headOnly, ifNoneMatch, ifMatch, rangeHeader, ifRange);
+        sendPublicBytes(res, 200, resolvedBody, 'text/html; charset=utf-8', releaseId, extra, headOnly, ifNoneMatch, ifMatch, rangeHeader, ifRange);
         return;
       }
 

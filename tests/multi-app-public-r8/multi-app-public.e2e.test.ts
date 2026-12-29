@@ -62,6 +62,7 @@ import { expect, test } from '@playwright/test';
 
 import { buildApp } from '../../src/build/index.js';
 import { canonicalJson } from '../../src/contracts/index.js';
+import { resolveRelativeCanonicalLinkBuffer } from '../../src/runtime/public-response.js';
 import {
   initHello,
   listEntries as listControlEntries,
@@ -551,7 +552,10 @@ test.describe('Z17 多 App 同实例访客视角对照与 launcher 启动摘要�
         expect(rootRes.release, `${row.label} GET / release 不得为另一 App`).not.toBe(row.otherRelease);
         expect(rootRes.serverTimingPage, `${row.label} GET / Server-Timing`).toBe(row.ownRelease);
         expect(rootRes.link, `${row.label} GET / canonical Link`).toBe(`<${row.ownPrimary}/>; rel="canonical"`);
-        expect(Buffer.compare(rootRes.body, row.indexBytes), `${row.label} GET / 字节必须匹配本 App 制品`).toBe(0);
+        expect(
+          Buffer.compare(rootRes.body, resolveRelativeCanonicalLinkBuffer(row.indexBytes, row.ownPrimary)),
+          `${row.label} GET / 字节必须匹配本 App 制品`,
+        ).toBe(0);
         expect(rootRes.text, `${row.label} GET / 不得含另一 App 标记`).not.toContain(row.otherRootMarker);
 
         const detailRes = await httpGet(`${row.origin}/detail`);
@@ -603,7 +607,9 @@ test.describe('Z17 多 App 同实例访客视角对照与 launcher 启动摘要�
       expect(app1AliasRootAfter.status).toBe(200);
       expect(app1AliasRootAfter.release).toBe(app1Built.releaseId);
       expect(app1AliasRootAfter.link, '撤销 App1 主入口后 App1 别名 / 不得带 Link 头').toBeNull();
-      expect(Buffer.compare(app1AliasRootAfter.body, app1IndexBytes)).toBe(0);
+      expect(
+        Buffer.compare(app1AliasRootAfter.body, resolveRelativeCanonicalLinkBuffer(app1IndexBytes, app1Alias)),
+      ).toBe(0);
 
       const app1AliasDetailAfter = await httpGet(`${app1Alias}/detail`);
       expect(app1AliasDetailAfter.status).toBe(200);
