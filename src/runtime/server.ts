@@ -125,6 +125,7 @@ import {
   isPublicReadMethod,
   sendEmpty,
   sendPublicBytes,
+  sendPublicText,
   sendPublicXml,
   sendText,
   setSafeExtraHeaders,
@@ -209,6 +210,15 @@ export function sitemapXml(target: string | null): string {
   const urlEntry =
     target === null ? '' : `  <url>\n    <loc>${escapeXml(`${target.replace(/\/+$/, '')}/`)}</loc>\n  </url>\n`;
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="${SITEMAP_NS}">\n${urlEntry}</urlset>\n`;
+}
+
+/**
+ * Build the robots.txt document referencing the entry's sitemap URL when a
+ * canonical or public origin is available.
+ */
+export function robotsTxt(target: string | null): string {
+  const sitemapLine = target === null ? '' : `Sitemap: ${target.replace(/\/+$/, '')}/sitemap.xml\n`;
+  return `User-agent: *\nAllow: /\n${sitemapLine}`;
 }
 
 // Page startup information (Server-Timing) and the lock interface version
@@ -1114,6 +1124,21 @@ export async function handleRequest(state: RuntimeState, req: IncomingMessage, r
         } else {
           sendEmpty(res, 404);
         }
+        return;
+      }
+
+      // GET|HEAD /robots.txt -> dynamically generated referencing the entry's
+      // canonical/public sitemap URL.
+      if (pathname === '/robots.txt') {
+        if (rejectUnacceptable(res, acceptHeader, 'text/plain', headOnly)) return;
+        const origins = originsOf(resolution);
+        sendPublicText(
+          res,
+          200,
+          robotsTxt(origins.canonicalOrigin ?? origins.publicOrigins[0] ?? null),
+          releaseId,
+          headOnly,
+        );
         return;
       }
 

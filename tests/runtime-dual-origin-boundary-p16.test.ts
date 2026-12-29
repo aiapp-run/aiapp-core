@@ -17,7 +17,7 @@ import { revokeEntry } from '../src/control/entry-admin.js';
 import { buildApp } from '../src/build/index.js';
 import { resolveActiveEntry } from '../src/runtime/catalog.js';
 import { startDevServer } from '../src/runtime/server.js';
-import { canonicalLinkHeader, sitemapXml } from '../src/runtime/server.js';
+import { canonicalLinkHeader, robotsTxt, sitemapXml } from '../src/runtime/server.js';
 import type { DevServer } from '../src/runtime/entry.js';
 import { exampleFullAppJson, helloPluginDir } from './helpers/modules.js';
 import { cleanupScenario, makeScenario, type Scenario } from './helpers/makeScenario.js';
@@ -64,6 +64,10 @@ test.describe('P16 Face C: 双源读取路径边界', () => {
     expect(escaped).toContain('<loc>http://a.example/?x=1&amp;y=2/</loc>');
     expect(sitemapXml('http://a.example')).toContain('<loc>http://a.example/</loc>');
     expect(sitemapXml("http://a.example/<script>")).toContain('&lt;script&gt;');
+
+    expect(robotsTxt(null)).toBe('User-agent: *\nAllow: /\n');
+    expect(robotsTxt('http://a.example')).toBe('User-agent: *\nAllow: /\nSitemap: http://a.example/sitemap.xml\n');
+    expect(robotsTxt('http://a.example/')).toBe('User-agent: *\nAllow: /\nSitemap: http://a.example/sitemap.xml\n');
   });
 
   test('catalog matrix: both live / canonical revoked never falls back / both revoked', async () => {
@@ -126,6 +130,10 @@ test.describe('P16 Face C: 双源读取路径边界', () => {
       expect(sitemapA.status).toBe(200);
       expect(sitemapA.body).toContain(`<loc>${originA}/</loc>`);
       expect(sitemapA.body).not.toContain(originB);
+      const robotsA = await fetchStatus(originA, '/robots.txt');
+      expect(robotsA.status).toBe(200);
+      expect(robotsA.headers['content-type']).toBe('text/plain; charset=utf-8');
+      expect(robotsA.body).toBe(`User-agent: *\nAllow: /\nSitemap: ${originA}/sitemap.xml\n`);
 
       expect(revokeEntry({ dbPath: scenario.dbPath, origin: originA }).revoked).toBe(true);
 
@@ -133,6 +141,8 @@ test.describe('P16 Face C: 双源读取路径边界', () => {
       expect(revokedHome.status, '撤销入口 GET / 410').toBe(410);
       const revokedSitemap = await fetchStatus(originA, '/sitemap.xml');
       expect(revokedSitemap.status, '撤销入口 sitemap 410').toBe(410);
+      const revokedRobots = await fetchStatus(originA, '/robots.txt');
+      expect(revokedRobots.status, '撤销入口 robots 410').toBe(410);
 
       const homeB = await fetchStatus(originB, '/');
       expect(homeB.status, '存活 B 仍 200').toBe(200);
@@ -141,6 +151,10 @@ test.describe('P16 Face C: 双源读取路径边界', () => {
       expect(sitemapB.status, '存活 B 的 sitemap 200').toBe(200);
       expect(sitemapB.body, 'B 的 sitemap 回退列 B').toContain(`<loc>${originB}/</loc>`);
       expect(sitemapB.body, 'B 的 sitemap 不得再引用 A').not.toContain(originA);
+      const robotsB = await fetchStatus(originB, '/robots.txt');
+      expect(robotsB.status, '存活 B 的 robots.txt 200').toBe(200);
+      expect(robotsB.body).toBe(`User-agent: *\nAllow: /\nSitemap: ${originB}/sitemap.xml\n`);
+      expect(robotsB.body).not.toContain(originA);
 
       expect(revokeEntry({ dbPath: scenario.dbPath, origin: originB }).revoked).toBe(true);
       const gone = await fetchStatus(originB, '/');

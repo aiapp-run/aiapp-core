@@ -643,4 +643,49 @@ test.describe('hosted-serve adapter behavior', () => {
     const empty = await face.loadArtifact(`sha256:${'a'.repeat(64)}`);
     expect(empty).toBeNull();
   });
+
+  test('serves /robots.txt and /sitemap.xml for active hosted entries (GET and HEAD) without exposing private routes', async () => {
+    const { catalog, artifacts } = makeFaces(Buffer.from(INDEX_HTML, 'utf8'), Buffer.from(CLIENT_JS, 'utf8'));
+    const robots = await handleHostedRequest({
+      ...request('http://demo.localhost:19940/robots.txt'),
+      catalog,
+      artifacts,
+    });
+    expect(robots.status).toBe(200);
+    expect(robots.headers['content-type']).toBe('text/plain; charset=utf-8');
+    expect(robots.headers['x-aiapp-release']).toBe(RELEASE_ID);
+    const robotsBody = robots.body === null ? '' : Buffer.from(robots.body).toString('utf8');
+    expect(robotsBody).toBe('User-agent: *\nAllow: /\nSitemap: http://demo.localhost:19940/sitemap.xml\n');
+
+    const robotsHead = await handleHostedRequest({
+      ...request('http://demo.localhost:19940/robots.txt', 'HEAD'),
+      catalog,
+      artifacts,
+    });
+    expect(robotsHead.status).toBe(200);
+    expect(robotsHead.body).toBeNull();
+    expect(robotsHead.headers['content-length']).toBe(String(Buffer.byteLength(robotsBody, 'utf8')));
+
+    const sitemap = await handleHostedRequest({
+      ...request('http://demo.localhost:19940/sitemap.xml'),
+      catalog,
+      artifacts,
+    });
+    expect(sitemap.status).toBe(200);
+    expect(sitemap.headers['content-type']).toBe('application/xml; charset=utf-8');
+    expect(sitemap.headers['x-aiapp-release']).toBe(RELEASE_ID);
+    const sitemapBody = sitemap.body === null ? '' : Buffer.from(sitemap.body).toString('utf8');
+    expect(sitemapBody).toContain('<loc>http://demo.localhost:19940/</loc>');
+    expect(sitemapBody).not.toContain('/host/');
+    expect(sitemapBody).not.toContain('/_aiapp/');
+
+    const sitemapHead = await handleHostedRequest({
+      ...request('http://demo.localhost:19940/sitemap.xml', 'HEAD'),
+      catalog,
+      artifacts,
+    });
+    expect(sitemapHead.status).toBe(200);
+    expect(sitemapHead.body).toBeNull();
+    expect(sitemapHead.headers['content-length']).toBe(String(Buffer.byteLength(sitemapBody, 'utf8')));
+  });
 });

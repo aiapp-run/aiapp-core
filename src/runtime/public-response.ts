@@ -434,3 +434,26 @@ export function sendPublicXml(
     res.end(body);
   }
 }
+
+/**
+ * Send a dynamically generated plain-text document (e.g. `/robots.txt`).
+ * Preserves exact status, `content-type`, `content-length`, and `x-aiapp-release`
+ * on `HEAD` with an empty body.
+ */
+export function sendPublicText(
+  res: ServerResponse,
+  code: number,
+  body: string,
+  releaseId: string,
+  headOnly = false,
+): void {
+  res.statusCode = code;
+  res.setHeader('content-type', 'text/plain; charset=utf-8');
+  res.setHeader('content-length', String(Buffer.byteLength(body)));
+  res.setHeader('x-aiapp-release', releaseId);
+  if (headOnly) {
+    res.end();
+  } else {
+    res.end(body);
+  }
+}

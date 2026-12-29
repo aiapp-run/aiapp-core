@@ -157,6 +157,22 @@ function jsonErrorResponse(status: number, payload: Record<string, string>, allo
   };
 }
 
+function escapeXml(text: string): string {
+  return text.replace(/[<>&'"]/g, (ch) =>
+    ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '&' ? '&amp;' : ch === "'" ? '&apos;' : '&quot;');
+}
+
+function buildHostedRobotsTxt(target: string | null): string {
+  const sitemapLine = target === null ? '' : `Sitemap: ${target.replace(/\/+$/, '')}/sitemap.xml\n`;
+  return `User-agent: *\nAllow: /\n${sitemapLine}`;
+}
+
+function buildHostedSitemapXml(target: string | null): string {
+  const urlEntry =
+    target === null ? '' : `  <url>\n    <loc>${escapeXml(`${target.replace(/\/+$/, '')}/`)}</loc>\n  </url>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlEntry}</urlset>\n`;
+}
+
 function canonicalLinkHeader(canonicalOrigin: string | null, pathname: string): string | null {
   if (canonicalOrigin === null || canonicalOrigin.trim() === '') return null;
   if (!pathname.startsWith('/') || /[<> \t\r\n]/.test(pathname)) return null;
@@ -271,6 +287,22 @@ export async function handleHostedRequest(input: HostedRequestInput): Promise<Ho
   const method = input.method.toUpperCase();
   if (method !== 'GET' && method !== 'HEAD') {
     return jsonErrorResponse(405, { error: 'method-not-allowed', message: 'GET, HEAD required' }, 'GET, HEAD');
+  }
+
+  if (pathname === '/robots.txt' || pathname === '/sitemap.xml') {
+    const seoTarget = resolution.canonicalOrigin ?? origin;
+    const isRobots = pathname === '/robots.txt';
+    const doc = isRobots ? buildHostedRobotsTxt(seoTarget) : buildHostedSitemapXml(seoTarget);
+    const encoded = new TextEncoder().encode(doc);
+    return {
+      status: 200,
+      headers: baseHeaders({
+        'content-type': isRobots ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8',
+        'content-length': String(encoded.byteLength),
+        'x-aiapp-release': resolution.releaseId,
+      }),
+      body: method === 'HEAD' ? null : encoded,
+    };
   }
 
   const artifact = findArtifactForPath(resolution.artifacts, pathname);
