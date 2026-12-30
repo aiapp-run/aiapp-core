@@ -574,7 +574,8 @@ test.describe('Z17 多 App 同实例访客视角对照与 launcher 启动摘要�
         expect(sitemapRes.status, `${row.label} GET /sitemap.xml status`).toBe(200);
         expect(sitemapRes.release, `${row.label} GET /sitemap.xml x-aiapp-release`).toBe(row.ownRelease);
         const locs = extractSitemapLocs(sitemapRes.text);
-        expect(locs, `${row.label} sitemap 应仅含本 App 主入口根地址`).toEqual([`${row.ownPrimary}/`]);
+        const expectedLocs = row.label.startsWith('app1-') ? [] : [`${row.ownPrimary}/`];
+        expect(locs, `${row.label} sitemap 应符合各 App 自身的索引策略`).toEqual(expectedLocs);
         expect(sitemapRes.text, `${row.label} sitemap 不得包含 /detail`).not.toContain('/detail');
         expect(sitemapRes.text, `${row.label} sitemap 不得包含本 App 别名`).not.toContain(row.ownAlias);
         expect(sitemapRes.text, `${row.label} sitemap 不得包含另一 App 主入口`).not.toContain(row.otherPrimary);
@@ -620,7 +621,7 @@ test.describe('Z17 多 App 同实例访客视角对照与 launcher 启动摘要�
       const app1AliasSitemapAfter = await httpGet(`${app1Alias}/sitemap.xml`);
       expect(app1AliasSitemapAfter.status).toBe(200);
       expect(app1AliasSitemapAfter.release).toBe(app1Built.releaseId);
-      expect(extractSitemapLocs(app1AliasSitemapAfter.text)).toEqual([`${app1Alias}/`]);
+      expect(extractSitemapLocs(app1AliasSitemapAfter.text)).toEqual([]);
       expect(app1AliasSitemapAfter.text).not.toContain(app1Primary);
       expect(app1AliasSitemapAfter.text).not.toContain(app2Primary);
       expect(app1AliasSitemapAfter.text).not.toContain(app2Alias);

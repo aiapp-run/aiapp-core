@@ -16,7 +16,8 @@
  * Nothing is hand-written against the database: state verification uses the
  * public adminReadState control interface and observable HTTP behavior only.
  */
-import { renameSync } from 'node:fs';
+import { cpSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
@@ -109,10 +110,18 @@ test.describe('场景三：双入口撤销（同声明 [PA, PB]，A=canonical）
   test('3.1 一次 build → init：两 entry，A=canonical（首个 origin）', async () => {
     expect(scenario, '前置：场景目录缺失').toBeTruthy();
     const { buildApp } = await loadBuildModule();
+    const indexablePluginDir = join(scenario!.workDir, 'indexable-hello-plugin');
+    cpSync(helloPluginDir(), indexablePluginDir, { recursive: true });
+    const shellPath = join(indexablePluginDir, 'shell.html');
+    writeFileSync(
+      shellPath,
+      readFileSync(shellPath, 'utf8').replace(/<meta\s+name="robots"\s+content="noindex,\s*nofollow"\s*\/>\s*/i, ''),
+      'utf8',
+    );
     const result = await buildApp({
       appJsonPath: scenario!.appJsonPath,
       workDir: scenario!.workDir,
-      pluginDirs: { 'hello-plugin': helloPluginDir() },
+      pluginDirs: { 'hello-plugin': indexablePluginDir },
     });
     releaseId = result.releaseId;
     lock = result.lock;

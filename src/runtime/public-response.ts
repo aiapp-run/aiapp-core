@@ -458,8 +458,8 @@ export function sendPublicText(
   }
 }
 
-import { resolveRelativeCanonicalLink } from './canonical-html.js';
-export { resolveRelativeCanonicalLink };
+import { htmlDeclaresNoIndex, resolveRelativeCanonicalLink } from './canonical-html.js';
+export { htmlDeclaresNoIndex, resolveRelativeCanonicalLink };
 
 /** Node Buffer wrapper around `resolveRelativeCanonicalLink`. */
 export function resolveRelativeCanonicalLinkBuffer(

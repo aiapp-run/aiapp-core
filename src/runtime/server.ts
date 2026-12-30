@@ -121,6 +121,7 @@ import {
   applyFrameEmbeddingHeaders,
   buildPublicHtmlHeaders,
   evaluateAcceptHeader,
+  htmlDeclaresNoIndex,
   isHeadMethod,
   isPublicReadMethod,
   resolveRelativeCanonicalLinkBuffer,
@@ -1134,14 +1135,17 @@ export async function handleRequest(state: RuntimeState, req: IncomingMessage, r
       }
 
       // GET|HEAD /robots.txt -> dynamically generated referencing the entry's
-      // canonical/public sitemap URL.
+      // canonical/public sitemap URL when the root page is indexable.
       if (pathname === '/robots.txt') {
         if (rejectUnacceptable(res, acceptHeader, 'text/plain', headOnly)) return;
         const origins = originsOf(resolution);
+        const indexArtifact = byRole.get('index-html');
+        const indexable =
+          indexArtifact !== undefined && !htmlDeclaresNoIndex(await loadVerifiedArtifact(state, indexArtifact.digest));
         sendPublicText(
           res,
           200,
-          robotsTxt(origins.canonicalOrigin ?? origins.publicOrigins[0] ?? null),
+          robotsTxt(indexable ? (origins.canonicalOrigin ?? origins.publicOrigins[0] ?? null) : null),
           releaseId,
           headOnly,
         );
@@ -1149,15 +1153,18 @@ export async function handleRequest(state: RuntimeState, req: IncomingMessage, r
       }
 
       // GET|HEAD /sitemap.xml -> dynamically generated from the entry's public
-      // origins (canonical origin first, else the first public origin); never
-      // an artifact, so the immutable release bytes are untouched.
+      // origins (canonical origin first, else the first public origin) when the
+      // root page is indexable; excludes pages declaring robots noindex.
       if (pathname === '/sitemap.xml') {
         if (rejectUnacceptable(res, acceptHeader, 'application/xml', headOnly)) return;
         const origins = originsOf(resolution);
+        const indexArtifact = byRole.get('index-html');
+        const indexable =
+          indexArtifact !== undefined && !htmlDeclaresNoIndex(await loadVerifiedArtifact(state, indexArtifact.digest));
         sendPublicXml(
           res,
           200,
-          sitemapXml(origins.canonicalOrigin ?? origins.publicOrigins[0] ?? null),
+          sitemapXml(indexable ? (origins.canonicalOrigin ?? origins.publicOrigins[0] ?? null) : null),
           releaseId,
           headOnly,
         );

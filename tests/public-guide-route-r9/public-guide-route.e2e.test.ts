@@ -743,6 +743,7 @@ test.describe('R9 自选公开页面主链路黑盒验收（items 1–4, 5a, 6�
     const [originA, originB] = scenario!.origins;
     const secondPath = scenario!.secondPage.path;
 
+    const expectedSitemapLocs = scenario!.sourceKind === 'shipped-z30' ? [] : [`${originA}/`];
     for (const origin of [originA, originB]) {
       const res = await request.get(`${origin}/sitemap.xml`);
       expect(res.status(), `${origin}/sitemap.xml 应返回 200`).toBe(200);
@@ -751,8 +752,8 @@ test.describe('R9 自选公开页面主链路黑盒验收（items 1–4, 5a, 6�
       const locs = extractSitemapLocs(xml);
       expect(
         locs,
-        `${origin}/sitemap.xml 必须仅包含主入口根路径 1 条 <loc>，实际：${JSON.stringify(locs)}`,
-      ).toEqual([`${originA}/`]);
+        `${origin}/sitemap.xml 条目应与索引策略一致，实际：${JSON.stringify(locs)}`,
+      ).toEqual(expectedSitemapLocs);
       expect(xml, `${origin}/sitemap.xml 不得包含 /guide/start`).not.toContain('/guide/start');
       expect(xml, `${origin}/sitemap.xml 不得包含 ${secondPath}`).not.toContain(secondPath);
       expect(xml, `${origin}/sitemap.xml 不得包含 /guide`).not.toContain('/guide');
@@ -859,7 +860,9 @@ test.describe('R9 自选公开页面主链路黑盒验收（items 1–4, 5a, 6�
     const sitemapB = await request.get(`${originB}/sitemap.xml`);
     expect(sitemapB.status()).toBe(200);
     const xmlB = await sitemapB.text();
-    expect(extractSitemapLocs(xmlB)).toEqual([`${originB}/`]);
+    expect(extractSitemapLocs(xmlB)).toEqual(
+      scenario!.sourceKind === 'shipped-z30' ? [] : [`${originB}/`],
+    );
     expect(xmlB).not.toContain(originA);
     expect(xmlB).not.toContain('/guide/start');
 
@@ -994,12 +997,13 @@ test.describe('R9.5b [验收项 5] 旧 /detail 同声明共存对照（含 publi
         await noJsContext.close();
       }
 
-      // 5. Sitemap still lists ONLY primary / (neither /detail nor /guide/start nor alias B)
+      // 5. Sitemap respects noindex on shipped tutorial example (empty urlset) and never lists /detail, /guide/start, or alias B
+      const expectedCoexistLocs = scenario.sourceKind === 'shipped-z30' ? [] : [`${originA}/`];
       for (const origin of [originA, originB]) {
         const sitemapRes = await request.get(`${origin}/sitemap.xml`);
         expect(sitemapRes.status()).toBe(200);
         const xml = await sitemapRes.text();
-        expect(extractSitemapLocs(xml)).toEqual([`${originA}/`]);
+        expect(extractSitemapLocs(xml)).toEqual(expectedCoexistLocs);
         expect(xml).not.toContain('/detail');
         expect(xml).not.toContain('/guide/start');
         expect(xml).not.toContain(originB);

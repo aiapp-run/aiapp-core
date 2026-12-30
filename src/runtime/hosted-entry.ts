@@ -23,7 +23,7 @@
 //   keeps the baseline deny posture with the fallback CSP.
 import type { ServiceBillingPolicy } from '../contracts/billing.js';
 import type { DshKernelPin, ServiceSideEffect } from '../contracts/types.js';
-import { resolveRelativeCanonicalLink } from './canonical-html.js';
+import { htmlDeclaresNoIndex, resolveRelativeCanonicalLink } from './canonical-html.js';
 import { FRAME_EMBEDDING_DENY_POLICY, frameAncestorsCsp, type FrameEmbeddingPolicy } from './frame-policy.js';
 import { BASELINE_SECURITY_HEADERS, FALLBACK_HTML_CONTENT_SECURITY_POLICY } from './security-headers.js';
 
@@ -291,7 +291,21 @@ export async function handleHostedRequest(input: HostedRequestInput): Promise<Ho
   }
 
   if (pathname === '/robots.txt' || pathname === '/sitemap.xml') {
-    const seoTarget = resolution.canonicalOrigin ?? origin;
+    const indexArtifact = findArtifactForPath(resolution.artifacts, '/');
+    let indexable = false;
+    if (indexArtifact !== null) {
+      let indexBytes: Uint8Array;
+      try {
+        indexBytes = await loadPinnedArtifact(input.artifacts, indexArtifact.digest);
+      } catch (err) {
+        if (err instanceof HostedCatalogUnavailableError) {
+          return textResponse(503, 'aiapp-core: artifact integrity failure\n');
+        }
+        throw err;
+      }
+      indexable = !htmlDeclaresNoIndex(indexBytes);
+    }
+    const seoTarget = indexable ? (resolution.canonicalOrigin ?? origin) : null;
     const isRobots = pathname === '/robots.txt';
     const doc = isRobots ? buildHostedRobotsTxt(seoTarget) : buildHostedSitemapXml(seoTarget);
     const encoded = new TextEncoder().encode(doc);

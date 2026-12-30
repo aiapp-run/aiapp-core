@@ -726,5 +726,39 @@ test.describe('hosted-serve adapter behavior', () => {
     expect(headRes.body).toBeNull();
     expect(headRes.headers['content-length']).toBe(String(Buffer.byteLength(body, 'utf8')));
     expect(headRes.headers['etag']).toBe(res.headers['etag']);
+
+    const robotsRes = await handleHostedRequest({
+      ...request('http://hello.example.test:19940/robots.txt'),
+      catalog,
+      artifacts,
+    });
+    expect(robotsRes.status).toBe(200);
+    expect(robotsRes.headers['content-type']).toBe('text/plain; charset=utf-8');
+    const robotsText = robotsRes.body === null ? '' : Buffer.from(robotsRes.body).toString('utf8');
+    expect(robotsText).toBe('User-agent: *\nAllow: /\n');
+    expect(robotsText).not.toContain('Sitemap:');
+
+    const sitemapRes = await handleHostedRequest({
+      ...request('http://hello.example.test:19940/sitemap.xml'),
+      catalog,
+      artifacts,
+    });
+    expect(sitemapRes.status).toBe(200);
+    expect(sitemapRes.headers['content-type']).toBe('application/xml; charset=utf-8');
+    const sitemapText = sitemapRes.body === null ? '' : Buffer.from(sitemapRes.body).toString('utf8');
+    expect(sitemapText).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n</urlset>\n',
+    );
+    expect(sitemapText).not.toContain('<url>');
+    expect(sitemapText).not.toContain('<loc>');
+
+    const sitemapHeadRes = await handleHostedRequest({
+      ...request('http://hello.example.test:19940/sitemap.xml', 'HEAD'),
+      catalog,
+      artifacts,
+    });
+    expect(sitemapHeadRes.status).toBe(200);
+    expect(sitemapHeadRes.body).toBeNull();
+    expect(sitemapHeadRes.headers['content-length']).toBe(String(Buffer.byteLength(sitemapText, 'utf8')));
   });
 });

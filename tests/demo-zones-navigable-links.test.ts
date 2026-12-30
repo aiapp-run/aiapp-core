@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { buildApp } from '../dist/build/index.js';
 import { initHello, prepareDshKernel, runMigrations } from '../dist/control/index.js';
+import { htmlDeclaresNoIndex } from '../dist/runtime/public-response.js';
 import { startDevServer } from '../dist/runtime/server.js';
 
 const REPO_ROOT = resolve(new URL('..', import.meta.url).pathname);
@@ -50,7 +51,7 @@ test('tutorial example apps declare description, explicit noindex/nofollow polic
   }
 });
 
-test('dev server serves all 3 tutorial example apps with resolved self-referencing canonical URLs and preserves robots.txt/sitemap.xml', async () => {
+test('dev server serves all 3 tutorial example apps with resolved self-referencing canonical URLs and excludes noindex apps from sitemap.xml', async () => {
   const root = mkdtempSync(join(tmpdir(), 'core-tutorial-meta-'));
   const specs: readonly {
     name: string;
@@ -110,14 +111,98 @@ test('dev server serves all 3 tutorial example apps with resolved self-referenci
 
         const robotsRes = await fetch(`${server.origin}/robots.txt`);
         assert.equal(robotsRes.status, 200);
-        assert.equal(await robotsRes.text(), `User-agent: *\nAllow: /\nSitemap: ${server.origin}/sitemap.xml\n`);
+        assert.equal(await robotsRes.text(), 'User-agent: *\nAllow: /\n');
 
         const sitemapRes = await fetch(`${server.origin}/sitemap.xml`);
         assert.equal(sitemapRes.status, 200);
-        assert.ok((await sitemapRes.text()).includes(`<loc>${server.origin}/</loc>`));
+        assert.equal(sitemapRes.headers.get('content-type'), 'application/xml; charset=utf-8');
+        const sitemapBody = await sitemapRes.text();
+        assert.equal(
+          sitemapBody,
+          '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n</urlset>\n',
+        );
+        assert.ok(!sitemapBody.includes('<url>'), `${spec.name} noindex app must not emit <url> in sitemap.xml`);
+        assert.ok(!sitemapBody.includes('<loc>'), `${spec.name} noindex app must not emit <loc> in sitemap.xml`);
       } finally {
         await server.close();
       }
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('dev server includes indexable apps in /sitemap.xml and robots.txt Sitemap, and htmlDeclaresNoIndex parses robots directives accurately', async () => {
+  const enc = (s: string) => new TextEncoder().encode(s);
+  assert.equal(htmlDeclaresNoIndex(enc('<html><head><meta name="robots" content="noindex, nofollow" /></head></html>')), true);
+  assert.equal(htmlDeclaresNoIndex(enc("<html><head><meta content='NOINDEX' name='ROBOTS'></head></html>")), true);
+  assert.equal(htmlDeclaresNoIndex(enc('<html><head><meta name="robots" content="none" /></head></html>')), true);
+  assert.equal(htmlDeclaresNoIndex(enc('<html><head><meta name="robots" content="index, follow" /></head></html>')), false);
+  assert.equal(htmlDeclaresNoIndex(enc('<html><head><meta name="description" content="robots noindex docs" /></head></html>')), false);
+  assert.equal(htmlDeclaresNoIndex(enc('<html><head><!-- <meta name="robots" content="noindex" /> --></head></html>')), false);
+  assert.equal(htmlDeclaresNoIndex(enc('<html><head><title>App</title></head><body><meta name="robots" content="noindex" /></body></html>')), false);
+
+  const root = mkdtempSync(join(tmpdir(), 'core-indexable-sitemap-'));
+  try {
+    const workDir = join(root, 'work');
+    const pluginDir = join(root, 'plugin');
+    const dbPath = join(root, 'catalog.sqlite');
+    const appJsonPath = join(root, 'app.json');
+    mkdirSync(workDir, { recursive: true });
+    mkdirSync(pluginDir, { recursive: true });
+    writeFileSync(
+      join(pluginDir, 'plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'indexable-app-plugin',
+        version: '0.1.0',
+        exports: { shell: { kind: 'shell', entry: './shell.html' } },
+      }),
+    );
+    writeFileSync(
+      join(pluginDir, 'shell.html'),
+      [
+        '<!doctype html>',
+        '<html lang="en">',
+        '  <head>',
+        '    <meta charset="utf-8" />',
+        '    <meta name="description" content="Public indexable application." />',
+        '    <meta name="robots" content="index, follow" />',
+        '    <link rel="canonical" href="/" />',
+        '    <title>Indexable App</title>',
+        '  </head>',
+        '  <body><h1>Indexable</h1></body>',
+        '</html>',
+        '',
+      ].join('\n'),
+    );
+    runMigrations(dbPath);
+    const server = await startDevServer({ dbPath, workDir, port: 0 });
+    try {
+      writeFileSync(
+        appJsonPath,
+        JSON.stringify({
+          schemaVersion: 1,
+          id: 'indexable-app',
+          name: 'indexable-app',
+          environment: 'local',
+          domains: [server.origin],
+          plugins: [{ id: 'indexable-app-plugin', version: '0.1.0', exports: ['shell'] }],
+        }),
+      );
+      await buildApp({ appJsonPath, workDir, pluginDirs: { 'indexable-app-plugin': pluginDir } });
+      initHello({ dbPath, workDir, allowedOrigins: [server.origin] });
+
+      const robotsRes = await fetch(`${server.origin}/robots.txt`);
+      assert.equal(robotsRes.status, 200);
+      assert.equal(await robotsRes.text(), `User-agent: *\nAllow: /\nSitemap: ${server.origin}/sitemap.xml\n`);
+
+      const sitemapRes = await fetch(`${server.origin}/sitemap.xml`);
+      assert.equal(sitemapRes.status, 200);
+      const sitemapBody = await sitemapRes.text();
+      assert.ok(sitemapBody.includes(`<loc>${server.origin}/</loc>`));
+    } finally {
+      await server.close();
     }
   } finally {
     rmSync(root, { recursive: true, force: true });

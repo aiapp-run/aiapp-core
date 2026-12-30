@@ -623,7 +623,7 @@ test.describe('R8 正式产品路径黑盒验收（必须使用 Z5 出货样例 
       ).toBe(seenRawUrls[1]);
     }
 
-    // 两个入口各自的 /sitemap.xml 都必须恰好只列 1 条 <loc> = 主入口根路径（不含 /detail、不含副入口）
+    // 教程示例显式声明 noindex，因此两个入口各自的 /sitemap.xml 均应返回 200 空 urlset（0 条 <loc>）
     for (const origin of [originA, originB]) {
       const sitemapRes = await request.get(`${origin}/sitemap.xml`);
       expect(sitemapRes.status(), `${origin}/sitemap.xml 应返回 200`).toBe(200);
@@ -631,8 +631,8 @@ test.describe('R8 正式产品路径黑盒验收（必须使用 Z5 出货样例 
       const locs = extractSitemapLocs(xml);
       expect(
         locs,
-        `${origin}/sitemap.xml 应恰好只包含主入口 1 条 <loc>，实际：${JSON.stringify(locs)}`,
-      ).toEqual([`${originA}/`]);
+        `${origin}/sitemap.xml 对 noindex 示例页不得输出任何 <loc>，实际：${JSON.stringify(locs)}`,
+      ).toEqual([]);
       expect(xml, `${origin}/sitemap.xml 不得包含 /detail`).not.toContain('/detail');
       expect(xml, `${origin}/sitemap.xml 不得包含副入口 ${originB}`).not.toContain(originB);
     }
@@ -785,13 +785,11 @@ test.describe('R8 正式产品路径黑盒验收（必须使用 Z5 出货样例 
       '撤销 A 不得将 DB 中 B 的 is_canonical 标为 1（sitemap 回退≠DB canonical 升格）',
     ).toBe(0);
 
-    // - sitemap.xml（运行期公开存活入口回退）：存活 B 的 /sitemap.xml 列出 B 根路径且不含 A 与 /detail
+    // - sitemap.xml（noindex 教程示例）：存活 B 的 /sitemap.xml 返回 200 空 urlset 且不含 A 与 /detail
     const sitemapAfterRevoke = await request.get(`${originB}/sitemap.xml`);
     expect(sitemapAfterRevoke.status(), '撤销 A 后存活 B 的 /sitemap.xml 应仍为 200').toBe(200);
     const sitemapXmlAfter = await sitemapAfterRevoke.text();
-    expect(extractSitemapLocs(sitemapXmlAfter), '存活 B 的 sitemap 应回退列存活入口 B').toEqual([
-      `${originB}/`,
-    ]);
+    expect(extractSitemapLocs(sitemapXmlAfter), 'noindex 示例页在存活 B 上仍不得进入 sitemap').toEqual([]);
     expect(sitemapXmlAfter, '存活 B 的 sitemap 不得再引用已撤销的 A').not.toContain(originA);
     expect(sitemapXmlAfter, '存活 B 的 sitemap 不得包含 /detail').not.toContain('/detail');
 

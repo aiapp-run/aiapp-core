@@ -10,6 +10,8 @@
 //   3. cross-(app, environment) tuple isolation: one tuple's resolution never
 //      lists another tuple's origins
 //   4. pure-helper boundaries of the header/xml emitters over those sources
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import { initHello, prepareDshKernel, runMigrations } from '../src/control/index.js';
@@ -36,10 +38,18 @@ async function fetchStatus(origin: string, path: string): Promise<{ status: numb
 }
 
 async function buildAndInitHello(scenario: Scenario): Promise<void> {
+  const indexablePluginDir = join(scenario.workDir, 'indexable-hello-plugin');
+  cpSync(helloPluginDir(), indexablePluginDir, { recursive: true });
+  const shellPath = join(indexablePluginDir, 'shell.html');
+  writeFileSync(
+    shellPath,
+    readFileSync(shellPath, 'utf8').replace(/<meta\s+name="robots"\s+content="noindex,\s*nofollow"\s*\/>\s*/i, ''),
+    'utf8',
+  );
   await buildApp({
     appJsonPath: scenario.appJsonPath,
     workDir: scenario.workDir,
-    pluginDirs: { 'hello-plugin': helloPluginDir() },
+    pluginDirs: { 'hello-plugin': indexablePluginDir },
   });
   runMigrations(scenario.dbPath);
   prepareDshKernel({ dbPath: scenario.dbPath, workDir: scenario.workDir, version: '0.2.2-rc.4' });
